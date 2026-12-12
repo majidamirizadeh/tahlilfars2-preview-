@@ -145,7 +145,7 @@ function answerTrend(q,rec,intent){
  const scope=detectTrendScope(model,q);if(scope.error)return scope.error;
  const filtered=filterRecs(model,{armed:"with",settlement:scope.settlement,pars:new Set(scope.pars),cities:new Set(scope.cities),bts:new Set(scope.bts)});
  if(!filtered.length)return "برای این ترکیب فیلتر در فایل ۱۵۰ داده‌ای پیدا نشد.";
- const it=sumItems(filtered,M),metric=(intent?.metric&&TREND_METRICS[intent.metric]?intent.metric:detectTrendMetric(q)),detectedTime=detectTime(model,q),time={year:intent?.year?String(intent.year):detectedTime.year,month:intent?.month||detectedTime.month};
+ const it=sumItems(filtered,M),metric=(intent?.metric&&TREND_METRICS[intent.metric]?intent.metric:detectTrendMetric(q)),detectedTime=detectTime(model,q),tariffMention=!!detectTariffScenario(q,model),forecastQuestion=contains(q,["پیش‌بینی","پیش بینی","تا پایان سال","پایان سال"]),time=tariffMention&&forecastQuestion?{year:"",month:0}:{year:intent?.year?String(intent.year):detectedTime.year,month:intent?.month||detectedTime.month};
  if(!metric)return "این شاخص در موتور روند فایل ۱۵۰ پشتیبانی نمی‌شود؛ برای روند، مصرف، درآمد، وصول، درصد وصول یا اجزای درآمد را بپرسید.";
  const indices=[];for(let i=0;i<M;i++){const c=String(model.months[i]);if((!time.year||c.slice(0,4)===time.year)&&(!time.month||Number(c.slice(4))===time.month))indices.push(i);}
  if(!indices.length)return "برای سال/ماه درخواستی داده‌ای در فایل ۱۵۰ وجود ندارد.";
@@ -185,7 +185,7 @@ function answerTrend(q,rec,intent){
      }
    }
  }
- const wantsForecast=q.includes("پیش‌بینی")||intent?.task==="forecast"||contains(q,["تا پایان سال","پایان سال","آخر سال"]);
+ const wantsForecast=contains(q,["پیش‌بینی","پیش بینی"])||intent?.task==="forecast"||contains(q,["تا پایان سال","پایان سال","آخر سال"]);
  if(wantsForecast){
   const tariff=detectTariffScenario(q,model),scenarioOverride=tariff?{tp:tariff.pct/100,xp:0,tf:String(tariff.year)+String(tariff.month).padStart(2,"0"),xf:"999999"}:undefined;
   const yearEndAsk=contains(q,["تا پایان سال","پایان سال","آخر سال"]),hm=q.match(/(\\d+)\\s*ماه/),h=Math.max(1,Math.min(12,hm?+hm[1]:3));
