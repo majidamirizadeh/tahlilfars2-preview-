@@ -406,6 +406,7 @@ function renderHomeView(){
 const VIEW_GROUP={home:"home",analytics:"home",anomaly:"analysis",finance:"analysis",trend:"trend",report:"report"};
 const lastInGroup={home:"home",analysis:"anomaly",trend:"trend",report:"report"};   // آخرین زیرتب هر گروه؛ با بازگشت به گروه همان باز می‌شود
 function setView(view){
+  if(!canUseMenu(VIEW_GROUP[view]||"home")) return;
   state.view=view;
   lastInGroup[VIEW_GROUP[view]]=view;
   $$('.ribbon-item').forEach(x=>x.classList.toggle('active',x.dataset.group===VIEW_GROUP[view]));
