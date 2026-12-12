@@ -2,7 +2,8 @@
 import {getCachedRecord, syncDataset} from "../data/dataLoader.js";
 import {canUseAgent, parseAgentQuestion} from "../auth/auth.js";
 import {META, calc} from "../engines/metrics.js";
-import {prepare, filterRecs, sumItems, over, MAIN, METRICS as TREND_METRICS, PARTS, fmtFa, forecastMetric} from "../engines/trendEngine.js";
+import {prepare, filterRecs, sumItems, over, MAIN, METRICS as TREND_METRICS, PARTS, fmtFa, forecastMetric, yearEnd, addMonths} from "../engines/trendEngine.js";
+import {analyzeAnomalies} from "../engines/anomalyEngine.js";
 
 let initialized=false, recognition=null, listening=false;
 const $=(s,root=document)=>root.querySelector(s);
@@ -75,6 +76,39 @@ function answerBase(q,rec,intent){
  let out="در "+scope.label+"، "+BASE_LABELS[id]+" برابر **"+fmtBase(calc(scope.rows,id),id)+"** است.";
  return out;
 }
+
+/* تحلیل توصیفی مصرف با موتور رسمی ناهنجاری */
+function answerAnomaly(q,rec){
+ const rows=rec.processedData.rows||[],scope=detectBaseScope(rows,q);
+ if(!scope.rows.length)return "برای محدوده موردنظر داده‌ای در گزارش ۱۵۲۰ پیدا نشد.";
+ const keys=new Set(scope.rows.map(r=>[r.area,r.city,r.usage].join("\\u0000")));
+ const result=analyzeAnomalies(rows),selected=result.records.filter(r=>keys.has([r.area,r.city,r.usage].join("\\u0000")));
+ if(!selected.length)return "برای این محدوده رکورد قابل تحلیل پیدا نشد.";
+ const labels={veryHighPer:"سرانه بسیار بالا",veryLowPer:"سرانه بسیار پایین",zero:"صفرمصرف",highZeroRate:"نرخ بالای صفرمصرف",ciVeryHigh:"تمرکز مصرف بالا",ciVeryLow:"تمرکز مصرف پایین",highVolume:"حجم مصرف بالا",manyCustLowUse:"مشترک زیاد با مصرف کم"};
+ const rows2=selected.map(r=>({r,a:r.affairsAnalysis||{}}));
+ const flagged=rows2.filter(x=>x.a.alertTypes?.length||x.r.status==="invalid"||x.r.status==="partial").sort((x,y)=>(y.a.priorityScore??-1)-(x.a.priorityScore??-1));
+ const zero=rows2.filter(x=>x.r.customers>0&&x.r.consumption===0);
+ const cons=rows2.reduce((s,x)=>s+(x.r.consumption||0),0),cust=rows2.reduce((s,x)=>s+(x.r.customers||0),0);
+ const out=["تحلیل مصرف "+scope.label+":","رکورد بررسی‌شده: "+fmtFa(rows2.length)+"؛ مشترک: "+fmtFa(cust)+"؛ مصرف: "+fmtFa(cons)+" مترمکعب؛ سرانه کل: "+(cust?fmtFa(cons/cust,2):"—")+" مترمکعب به‌ازای هر مشترک.","هشدارهای آماری در مقایسه با شهرهای همان امور: "+fmtFa(flagged.length)+"؛ رکورد صفرمصرف: "+fmtFa(zero.length)+"."];
+ if(flagged.length){out.push("موارد اولویت‌دار:");
+  flagged.slice(0,8).forEach((x,i)=>{const a=x.a;out.push((i+1)+") "+x.r.city+" — "+x.r.usage+": "+(a.alertTypes||[]).map(k=>labels[k]||k).join("، ")+"؛ مشترک "+fmtFa(x.r.customers)+"؛ مصرف "+fmtFa(x.r.consumption)+"؛ سرانه "+(x.r.per==null?"—":fmtFa(x.r.per,2))+"؛ صدک "+(a.percentile==null?"—":fmtFa(a.percentile,1))+"؛ CI "+(a.ci==null?"—":fmtFa(a.ci,2))+"؛ اولویت "+(a.priorityScore==null?"—":fmtFa(a.priorityScore,1))+".");});
+ }else out.push("با آستانه‌های فعلی موتور، هشدار فعالی ثبت نشده است؛ این موضوع نبود قطعی مشکل را ثابت نمی‌کند.");
+ if(zero.length)out.push("اقدام پیشنهادی برای صفرمصرف‌ها: بررسی قرائت، کنتور، ثبت اطلاعات و دوره صدور.");
+ if(flagged.some(x=>x.a.alertTypes?.includes("veryHighPer")||x.a.alertTypes?.includes("ciVeryHigh")))out.push("برداشت آماری: بخشی از رکوردها سرانه یا تمرکز مصرف بالاتری از جامعه مرجع دارند؛ کاربری، ترکیب مشترکان و صحت قرائت باید بررسی شود.");
+ out.push("این هشدارها اولویت بررسی‌اند، نه اثبات هدررفت، تخلف یا علت فیزیکی. آستانه‌ها تابع تنظیمات تب تحلیل ناهنجاری هستند.");
+ return out.join("\\n");
+}
+function detectTariffScenario(q,model){
+ const m=q.match(/(\\d+(?:\\.\\d+)?)\\s*درصد/);
+ if(!m||!contains(q,["تعرفه","افزایش نرخ","افزایش تعرفه"]))return null;
+ const pct=Number(m[1]);if(!Number.isFinite(pct)||pct < -50||pct>300)return {error:"درصد سناریوی تعرفه باید بین ۵۰- تا ۳۰۰ باشد."};
+ let month=0;for(let i=0;i<MONTHS.length;i++)if(q.includes(normalize(MONTHS[i])))month=i+1;
+ const last=String(model.months.at(-1)||"");
+ if(!month){const next=addMonths(last,1);return {pct,year:+next.slice(0,4),month:+next.slice(4),assumption:"ماه شروع مشخص نشده؛ از ماه بعد از آخرین داده اعمال شد."};}
+ const y=q.match(/(?:^|\\D)(14\\d{2})(?:\\D|$)/),year=y?+y[1]:(+last.slice(0,4))+(month<=+last.slice(4)?1:0);
+ return {pct,year,month,assumption:y?"سال در سؤال مشخص شده است.":"سال مشخص نشده؛ نزدیک‌ترین ماه آینده در نظر گرفته شد."};
+}
+
 function detectTrendScope(model,q){
  const find=items=>items.slice().sort((a,b)=>b.t.length-a.t.length).find(x=>q.includes(normalize(x.t)));
  const asksPar=q.includes("امور"),asksCityWord=q.includes("شهر")||q.includes("بخش"),asksBt=q.includes("کاربری");
@@ -151,10 +185,26 @@ function answerTrend(q,rec,intent){
      }
    }
  }
- if(q.includes("پیش‌بینی")){
-   const forecast=forecastMetric(it,metric==="ratio"?"income":metric,model,3,{method:"auto",a:0,b:last});
-   if(metric==="ratio")out+="\n\nبرای درصد وصول، پیش‌بینی مستقیم این نسخه فعال نیست؛ می‌توان درآمد و وصول پیش‌بینی‌شده را جداگانه بررسی کرد.";
-   else if(forecast?.fc?.length)out+="\n\nپیش‌بینی سه ماه بعد (مدل خودکار موتور روند): "+forecast.fc.map((v,i)=>"ماه "+(i+1)+": "+fmtTrend(metric,v)).join("؛ ")+".";
+ const wantsForecast=q.includes("پیش‌بینی")||intent?.task==="forecast"||contains(q,["تا پایان سال","پایان سال","آخر سال"]);
+ if(wantsForecast){
+  const tariff=detectTariffScenario(q,model),scenarioOverride=tariff?{tp:tariff.pct/100,xp:0,tf:String(tariff.year)+String(tariff.month).padStart(2,"0"),xf:"999999"}:undefined;
+  const yearEndAsk=contains(q,["تا پایان سال","پایان سال","آخر سال"]),hm=q.match(/(\\d+)\\s*ماه/),h=Math.max(1,Math.min(12,hm?+hm[1]:3));
+  if(tariff?.error)out+="\\n\\n"+tariff.error;
+  else if(metric==="ratio")out+="\\n\\nدرصد وصول باید از جمع پیش‌بینی وصول تقسیم بر جمع پیش‌بینی درآمد محاسبه شود؛ پیش‌بینی مستقیم آن در این پاسخ ارائه نمی‌شود.";
+  else if(yearEndAsk){
+   const ye=yearEnd(it,metric,model,{method:"auto",scenarioOverride});
+   if(!ye)out+="\\n\\nبرای سال جاری ماه پیش‌بینی باقی نمانده است.";
+   else{out+="\\n\\nپیش‌بینی پایان سال "+ye.year+" برای "+(TREND_METRICS[metric]?.t||metric)+": **"+fmtTrend(metric,ye.total)+"**؛ واقعی تا "+MONTHS[+String(model.months[ye.r.origin]).slice(4)-1]+" برابر "+fmtTrend(metric,ye.ytd)+" و پیش‌بینی "+fmtFa(ye.left)+" ماه باقی‌مانده. بازه مدل: "+fmtTrend(metric,ye.lo)+" تا "+fmtTrend(metric,ye.hi)+".";if(ye.r.rel?.msg)out+="\\nاتکاپذیری مدل: "+ye.r.rel.msg;}
+  }else{
+   const fc=forecastMetric(it,metric,model,h,{method:"auto",a:0,b:last,scenarioOverride});
+   if(fc?.fc?.length)out+="\\n\\nپیش‌بینی "+fmtFa(fc.fc.length)+" ماه آینده: "+fc.fc.map((v,i)=>"ماه "+(i+1)+": "+fmtTrend(metric,v)).join("؛ ")+".";
+   if(fc?.note)out+="\\n"+fc.note;
+  }
+  if(tariff){
+   out+="\\n\\nسناریوی تعرفه: افزایش "+fmtFa(tariff.pct,1)+"٪ از "+MONTHS[tariff.month-1]+" "+tariff.year+" اعمال شد. "+tariff.assumption;
+   if(metric==="consumption")out+="\\nاین سناریو پیش‌بینی مصرف فیزیکی را تغییر نمی‌دهد؛ در موتور فعلی کشش قیمتی/رفتاری برای برآورد تغییر مصرف تعریف نشده است. عدد مصرف، پیش‌بینی پایه است.";
+   for(const mid of ["income","collection"]){if(metric===mid)continue;const sy=yearEndAsk?yearEnd(it,mid,model,{method:"auto",scenarioOverride}):null;if(sy)out+="\\nپیش‌بینی سناریویی پایان سال "+sy.year+" برای "+TREND_METRICS[mid].t+": **"+fmtTrend(mid,sy.total)+"** (با فرض ثابت ماندن ترکیب اجزای درآمد و نسبت وصول).";}
+  }
  }
  return out;
 }
@@ -182,7 +232,7 @@ export function initSmartAgent(){
  <button type="button" class="abfa-agent-fab" id="abfaAgentOpen" aria-label="باز کردن دستیار هوشمند" title="دستیار هوشمند"><span aria-hidden="true">✦</span><span class="abfa-agent-fab-label">دستیار</span></button>
  <section class="abfa-agent-panel" id="abfaAgentPanel" role="dialog" aria-modal="false" aria-labelledby="abfaAgentTitle" hidden>
  <header class="abfa-agent-head"><div class="abfa-agent-brand"><span class="abfa-agent-avatar">✦</span><div><strong id="abfaAgentTitle">دستیار آبفا</strong><small>آنلاین · آماده پاسخ‌گویی</small></div></div><div class="abfa-agent-head-actions"><button type="button" id="abfaAgentMenuBtn" aria-label="منوی گفتگو" title="منو">⋮</button><button type="button" id="abfaAgentClose" aria-label="بستن">×</button></div><div class="abfa-agent-menu" id="abfaAgentMenu" hidden><button type="button" id="abfaAgentNew">گفت‌وگوی جدید</button><button type="button" id="abfaAgentClear">پاک‌کردن گفتگو</button></div></header>
- <div class="abfa-agent-messages" id="abfaAgentMessages" aria-live="polite"><div class="abfa-agent-message assistant">سلام. چه گزارشی می‌خواهید؟</div></div>
+ <div class="abfa-agent-messages" id="abfaAgentMessages" aria-live="polite"><div class="abfa-agent-message assistant">سلام. از آمار شاخص‌ها و سرانه‌ها در امور و شهرها بپرسید؛ پیش‌بینی‌ها و علت‌های احتمالی را هم بررسی کنید.</div></div>
  <div class="abfa-agent-reply-preview" id="abfaAgentReplyPreview" hidden><div><small>پاسخ به پیام</small><span id="abfaAgentReplyText"></span></div><button type="button" id="abfaAgentReplyCancel" aria-label="لغو پاسخ">×</button></div>
  <form class="abfa-agent-form" id="abfaAgentForm"><textarea id="abfaAgentInput" rows="2" maxlength="500" placeholder="پیام بنویسید…" aria-label="متن سؤال"></textarea>
  <div class="abfa-agent-controls"><button type="button" id="abfaAgentMic" title="پرسش صوتی" aria-label="پرسش صوتی">🎙</button><button type="submit" id="abfaAgentSend">ارسال</button></div></form>
@@ -192,7 +242,7 @@ export function initSmartAgent(){
  let replyContext=null;
  const add=(kind,t)=>{const el=document.createElement("div");el.className="abfa-agent-message "+kind;const body=document.createElement("div");body.className="abfa-agent-message-body";body.textContent=t;el.appendChild(body);messages.appendChild(el);messages.scrollTop=messages.scrollHeight;return el;};
  const setReply=ctx=>{replyContext=ctx;replyPreview.hidden=!ctx;if(ctx){replyText.textContent=ctx.question;input.focus();}};
- const clearChat=()=>{messages.innerHTML="";add("assistant","سلام. چه گزارشی می‌خواهید؟");setReply(null);status.textContent="";};
+ const clearChat=()=>{messages.innerHTML="";add("assistant","از آمار شاخص‌ها و سرانه‌ها در امور و شهرها بپرسید؛ پیش‌بینی‌ها و علت‌های احتمالی را هم بررسی کنید.");setReply(null);status.textContent="";};
  $("#abfaAgentMenuBtn",root).addEventListener("click",()=>{menu.hidden=!menu.hidden;});
  $("#abfaAgentNew",root).addEventListener("click",()=>{clearChat();menu.hidden=true;});
  $("#abfaAgentClear",root).addEventListener("click",()=>{clearChat();menu.hidden=true;});
@@ -208,15 +258,19 @@ export function initSmartAgent(){
   add("user",question);
   const pending=add("assistant","در حال بررسی…"),send=$("#abfaAgentSend",root);send.disabled=true;
   try{
-   const parsed=await parseAgentQuestion(contextualQuestion),intent=parsed.intent;
-   if(!intent||intent.metric==="unknown")throw new Error("شاخص سؤال مشخص نشد. نام شاخص را دقیق‌تر بیان کنید.");
+   const parsed=await parseAgentQuestion(contextualQuestion),intent=parsed.intent||{};
+   const descriptiveQuestion=contains(normalize(question),["مشکل","مشکلات","تحلیل","علت","چرا","ناهنجاری","غیرعادی","بررسی کن"]);
+   const localMetric=detectTrendMetric(normalize(question))||detectBaseMetric(normalize(question));
+   if(intent.metric==="unknown"&&!descriptiveQuestion&&!localMetric)throw new Error("شاخص سؤال مشخص نشد. نام شاخص را دقیق‌تر بیان کنید.");
    const metricWords={customers:"تعداد مشترک",consumption:"مصرف",income:"درآمد",collection:"وصول",ratio:"درصد وصول",idxCollection:"درصد وصول",idxCycle:"دوره وصول مطالبات",debtRisk:"شاخص ریسک بدهی",debtGrowth:"درصد رشد بدهی",idxPrice:"قیمت هر مترمکعب",perCollection:"سرانه وصول",perIncome:"سرانه درآمد",perConsumption:"سرانه مصرف",perDebt:"سرانه بدهی",debtStart:"بدهی ابتدای دوره",debtEnd:"مانده بدهی",water:"آب بها",sewage:"فاضلاب بها",excess:"مازاد ظرفیت",hot:"فصل گرم",tax:"مالیات",other:"سایر درآمد"};
    const monthNames=["","فروردین","اردیبهشت","خرداد","تیر","مرداد","شهریور","مهر","آبان","آذر","دی","بهمن","اسفند"];
    const canonical=[metricWords[intent.metric]||"",question,intent.office?("امور "+String(intent.office).replace(/^امور\\s*/,"")):"",intent.city?("شهر "+intent.city):"",intent.usage?("کاربری "+intent.usage):"",intent.settlement==="rural"?"روستاها":intent.settlement==="urban"?"شهرها":"",intent.year?String(intent.year):"",intent.month?monthNames[Number(intent.month)]:"",intent.comparison_year?("مقایسه با سال "+intent.comparison_year):"",intent.task==="monthly"?"ماهانه":intent.task==="forecast"?"پیش‌بینی":""].filter(Boolean).join(" ");
-   const useTrend=intent.dataset==="trend";
+   const wantsForecast=contains(normalize(question),["پیش‌بینی","پیش بینی","تا پایان سال","پایان سال"]);
+   const wantsAnomaly=descriptiveQuestion||contains(normalize(question),["صفرمصرف","سرانه بالا","تمرکز مصرف"]);
+   const useTrend=intent.dataset==="trend"||wantsForecast;
    if(intent.task==="compare"&&(!intent.comparison_year||!intent.year))throw new Error("سال جاری یا سال مقایسه از سؤال استخراج نشد؛ هر دو سال را مشخص کنید.");
    const rec=await loadRecord(useTrend?"trend":"main");
-   const answer=useTrend?answerTrend(canonical,rec,intent):answerBase(canonical,rec,intent);
+   const answer=wantsAnomaly?answerAnomaly(normalize(question),await loadRecord("main")):(useTrend?answerTrend(normalize(canonical),rec,intent):answerBase(normalize(canonical),rec,intent));
    renderAnswer(pending.querySelector(".abfa-agent-message-body"),answer);
    const actions=document.createElement("div");actions.className="abfa-agent-message-actions";
    const replyBtn=document.createElement("button");replyBtn.type="button";replyBtn.textContent="پاسخ";replyBtn.addEventListener("click",()=>setReply({question:contextualQuestion,answer,intent,dataset:useTrend?"trend":"main"}));actions.appendChild(replyBtn);
