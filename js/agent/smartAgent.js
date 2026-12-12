@@ -267,10 +267,10 @@ export function initSmartAgent(){
    const canonical=[metricWords[intent.metric]||"",question,intent.office?("امور "+String(intent.office).replace(/^امور\\s*/,"")):"",intent.city?("شهر "+intent.city):"",intent.usage?("کاربری "+intent.usage):"",intent.settlement==="rural"?"روستاها":intent.settlement==="urban"?"شهرها":"",intent.year?String(intent.year):"",intent.month?monthNames[Number(intent.month)]:"",intent.comparison_year?("مقایسه با سال "+intent.comparison_year):"",intent.task==="monthly"?"ماهانه":intent.task==="forecast"?"پیش‌بینی":""].filter(Boolean).join(" ");
    const wantsForecast=contains(normalize(question),["پیش‌بینی","پیش بینی","تا پایان سال","پایان سال"]);
    const wantsAnomaly=(descriptiveQuestion||contains(normalize(question),["صفرمصرف","سرانه بالا","تمرکز مصرف"]))&&!wantsForecast;
-   const useTrend=intent.dataset==="trend"||wantsForecast;
+   const useTrend=!wantsAnomaly&&(intent.dataset==="trend"||wantsForecast);
    if(intent.task==="compare"&&(!intent.comparison_year||!intent.year))throw new Error("سال جاری یا سال مقایسه از سؤال استخراج نشد؛ هر دو سال را مشخص کنید.");
    const rec=await loadRecord(useTrend?"trend":"main");
-   const answer=wantsAnomaly?answerAnomaly(normalize(question),await loadRecord("main")):(useTrend?answerTrend(normalize(canonical),rec,intent):answerBase(normalize(canonical),rec,intent));
+   const answer=wantsAnomaly?answerAnomaly(normalize(question),rec):(useTrend?answerTrend(normalize(canonical),rec,intent):answerBase(normalize(canonical),rec,intent));
    renderAnswer(pending.querySelector(".abfa-agent-message-body"),answer);
    const actions=document.createElement("div");actions.className="abfa-agent-message-actions";
    const replyBtn=document.createElement("button");replyBtn.type="button";replyBtn.textContent="پاسخ";replyBtn.addEventListener("click",()=>setReply({question:contextualQuestion,answer,intent,dataset:useTrend?"trend":"main"}));actions.appendChild(replyBtn);
