@@ -121,7 +121,7 @@ export function initSettingsMenu({button, getOptions=()=>[], beforeOpen=null}){
     const rows=users.map(u=>{
       const role=u.role==="admin"?"مدیر":"کاربر";
       const created=u.created?new Date(u.created).toLocaleDateString("fa-IR"):"—";
-      const protectedUser=u.username==="00";
+      const protectedUser=u.username==="00"||u.username===me;
       const a=u.access||{menus:{home:true,analysis:true,trend:true,report:true},agent:u.role==="admin",dailyLimit:u.role==="admin"?300:0};
       const labels={home:"دفتر درآمد",analysis:"تحلیل",trend:"روند",report:"پرینت"};
       let editor="";
