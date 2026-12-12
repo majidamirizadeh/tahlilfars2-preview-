@@ -680,10 +680,15 @@ function showApp() {
   const shell = document.getElementById("appShell");
   if (overlay) overlay.hidden = true;
   if (shell) shell.hidden = false;
-  // مجوزهای سرور تازه‌سازی می‌شوند؛ در صورت نشست قدیمی، دسترسی‌های ذخیره‌شده به‌روز خواهد شد.
+  // دستیار ابتدا با مجوز ذخیره‌شدهٔ نشست بررسی می‌شود تا منتظر پاسخ شبکه نماند.
+  const initAgentIfAllowed=()=>{
+    if(canUseAgent()) import("./agent/smartAgent.js").then(m=>m.initSmartAgent()).catch(e=>console.warn("Smart Agent load failed",e));
+  };
+  initAgentIfAllowed();
+  // سپس مجوزها از سرور تازه‌سازی و در صورت تغییر دوباره بررسی می‌شوند.
   me().catch(e=>console.warn("Permission refresh failed",e)).finally(()=>{
     applyMenuPermissions();
-    if(canUseAgent()) import("./agent/smartAgent.js").then(m=>m.initSmartAgent()).catch(e=>console.warn("Smart Agent load failed",e));
+    initAgentIfAllowed();
   });
   boot();
   registerPWA();
