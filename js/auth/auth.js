@@ -113,6 +113,14 @@ export async function logout() {
 
 export async function me() { return api("me"); }
 
+/** تحلیل امن سؤال با مدل زبانی؛ فقط مدیر مجاز است و متن سؤال، نه داده‌های داشبورد، به سرور ارسال می‌شود. */
+export async function parseAgentQuestion(question) {
+  if (!isAdmin()) throw Object.assign(new Error("دسترسی دستیار هوشمند فقط برای مدیران فعال است."), { code: "FORBIDDEN" });
+  const q = String(question || "").trim();
+  if (q.length < 3 || q.length > 500) throw new Error("متن سؤال باید بین ۳ تا ۵۰۰ نویسه باشد.");
+  return api("agentparse", { question: q }, { timeoutMs: 45000 });
+}
+
 export async function listUsers() { return api("listusers"); }
 export async function createUser(username, password, role = "user") { return api("createuser", { username, password, role }); }
 export async function changePassword(username, password) {
