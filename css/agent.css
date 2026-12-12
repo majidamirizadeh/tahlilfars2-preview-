@@ -75,3 +75,28 @@
 .abfa-agent-controls #abfaAgentMic{background:#e8eeeb}
 .abfa-agent-status{background:#f7f7f7}
 @media(max-width:420px){.abfa-agent-panel{border-radius:16px}}
+
+
+/* اصلاح خوانایی منوی سه‌نقطه‌ای چت در تم روشن */
+.abfa-agent-menu{
+  background:#ffffff!important;
+  color:#17211e!important;
+  border:1px solid #cbd5d0!important;
+  box-shadow:0 8px 26px rgba(0,0,0,.22)!important;
+}
+.abfa-agent-menu button{
+  color:#17211e!important;
+  background:#ffffff!important;
+  font-family:inherit;
+  font-size:13px;
+  font-weight:600;
+  line-height:1.6;
+  text-align:right;
+  white-space:nowrap;
+}
+.abfa-agent-menu button:hover,
+.abfa-agent-menu button:focus-visible{
+  color:#075b49!important;
+  background:#e8f4ef!important;
+  outline:none;
+}
