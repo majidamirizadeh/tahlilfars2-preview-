@@ -1,4 +1,4 @@
-/* دستیار تحلیلی آبفا: پرسش قاعده‌محور روی Datasetهای ۱۵۲۰ و ۱۵۰؛ بدون ارسال داده به API بیرونی. */
+/* دستیار تحلیلی آبفا: فهم سؤال با Groq؛ محاسبات فقط در موتورهای داخلی ۱۵۲۰ و ۱۵۰ انجام می‌شود. */
 import {getCachedRecord, syncDataset} from "../data/dataLoader.js";
 import {isAdmin, parseAgentQuestion} from "../auth/auth.js";
 import {META, calc} from "../engines/metrics.js";
@@ -137,15 +137,17 @@ function answerTrend(q,rec,intent){
    const compareYear=String(intent?.comparison_year||"");
    if(!compareYear) out+="\n\nبرای مقایسه، سال مبنا در سؤال مشخص نشده است.";
    else{
+     // مقایسه سال‌ها بر مبنای ماه‌های متناظر انجام می‌شود؛ سال جاری ناقص با ۱۲ ماه سال قبل مقایسه نمی‌شود.
+     const comparableMonths=new Set(indices.map(i=>Number(String(model.months[i]).slice(4))));
      const compareIndices=[];
-     for(let i=0;i<M;i++){const c=String(model.months[i]);if(c.slice(0,4)===compareYear&&(!time.month||Number(c.slice(4))===time.month))compareIndices.push(i);}
+     for(let i=0;i<M;i++){const c=String(model.months[i]);if(c.slice(0,4)===compareYear&&comparableMonths.has(Number(c.slice(4))))compareIndices.push(i);}
      if(!compareIndices.length) out+="\n\nبرای سال مقایسه "+compareYear+" داده‌ای در فایل ۱۵۰ وجود ندارد.";
      else{
        const compareIncome=compareIndices.reduce((z,i)=>z+(it.income[i]||0),0);
        const compareValue=metric==="ratio"?(compareIncome>0?compareIndices.reduce((z,i)=>z+(it.collection[i]||0),0)/compareIncome*100:0):compareIndices.reduce((z,i)=>z+(it[metric]?.[i]||0),0);
        const change=value-compareValue;
        const changePct=compareValue!==0?(change/Math.abs(compareValue))*100:null;
-       out+="\n\nمقایسه با سال "+compareYear+": **"+fmtTrend(metric,compareValue)+"**.";
+       out+="\n\nمقایسه با سال "+compareYear+" در ماه‌های متناظر: **"+fmtTrend(metric,compareValue)+"**.";
        if(metric==="ratio") out+="\n\nتغییر نسبت به سال مقایسه: **"+(change>=0?"+":"")+fmtFa(change,1)+" واحد درصد**.";
        else if(changePct!==null) out+="\n\nتغییر نسبت به سال مقایسه: **"+(changePct>=0?"+":"")+fmtFa(changePct,1)+"٪**.";
        else out+="\n\nدرصد تغییر محاسبه نشد؛ مقدار سال مقایسه صفر است.";
