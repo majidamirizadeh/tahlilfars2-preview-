@@ -570,3 +570,22 @@ label.an-check,.an-table-tools label,.fin-tools label,.an-filters label{display:
 }
 .login-hint a { color: var(--accent, #b8860b); text-decoration: none; font-weight: 600; }
 .login-hint a:hover { text-decoration: underline; }
+
+
+/* پنل دسترسی کاربران و گزارش مصرف توکن؛ فقط برای مدیر اصلی */
+.adm-user-card{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start}
+.adm-user-card .adm-access{grid-column:1/-1;width:100%;margin-top:8px;padding:10px;border-top:1px solid var(--line);display:grid;gap:8px}
+.adm-access>b{font-size:var(--fs-200)}
+.adm-access-menus{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.adm-access-menus label,.adm-agent-toggle,.adm-limit-label{display:flex;align-items:center;gap:6px;font-size:var(--fs-200);color:var(--ink-2)}
+.adm-access input[type=checkbox]{accent-color:var(--accent);width:16px;height:16px}
+.adm-limit-label{justify-content:space-between}
+.adm-limit-label input{width:90px;padding:6px 8px;border:1px solid var(--line-2);border-radius:8px;background:var(--paper);color:var(--ink);font:inherit}
+.adm-access-save{justify-self:start;padding:7px 12px;border:0;border-radius:8px;background:var(--accent);color:#fff;font:inherit;font-size:var(--fs-200);font-weight:700;cursor:pointer}
+.adm-access-save:disabled{opacity:.55;cursor:wait}
+.adm-stats-wrap{max-width:100%;overflow:auto;border:1px solid var(--line);border-radius:8px}
+.adm-stats{width:100%;border-collapse:collapse;font-size:var(--fs-100);white-space:nowrap}
+.adm-stats th,.adm-stats td{padding:7px 8px;text-align:right;border-bottom:1px solid var(--line)}
+.adm-stats th{background:var(--panel-2);font-weight:700}
+.adm-stats td{font-variant-numeric:tabular-nums}
+@media(max-width:420px){.adm-user-card{grid-template-columns:1fr}.adm-user-card .adm-actions{justify-self:start}.adm-access-menus{grid-template-columns:1fr 1fr}}
