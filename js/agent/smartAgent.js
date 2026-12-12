@@ -226,3 +226,5 @@ export function initSmartAgent(){
   finally{send.disabled=false;}
  });
 }
+
+// رابط چت پیام‌رسانی، پاسخ به پیام قبلی و پاسخ‌های کوتاه.
