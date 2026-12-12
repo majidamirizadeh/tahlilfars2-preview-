@@ -203,9 +203,10 @@ export function initSmartAgent(){
    const parsed=await parseAgentQuestion(question),intent=parsed.intent;
    if(!intent||intent.metric==="unknown")throw new Error("شاخص سؤال مشخص نشد. نام شاخص را دقیق‌تر بیان کنید.");
    const metricWords={customers:"تعداد مشترک",consumption:"مصرف",income:"درآمد",collection:"وصول",ratio:"درصد وصول",idxCollection:"درصد وصول",idxCycle:"دوره وصول مطالبات",debtRisk:"شاخص ریسک بدهی",debtGrowth:"درصد رشد بدهی",idxPrice:"قیمت هر مترمکعب",perCollection:"سرانه وصول",perIncome:"سرانه درآمد",perConsumption:"سرانه مصرف",perDebt:"سرانه بدهی",debtStart:"بدهی ابتدای دوره",debtEnd:"مانده بدهی",water:"آب بها",sewage:"فاضلاب بها",excess:"مازاد ظرفیت",hot:"فصل گرم",tax:"مالیات",other:"سایر درآمد"};
-   const canonical=[metricWords[intent.metric]||"",question,intent.office||"",intent.city||"",intent.usage||"",intent.settlement==="rural"?"روستاها":intent.settlement==="urban"?"شهرها":""].filter(Boolean).join(" ");
+   const monthNames=["","فروردین","اردیبهشت","خرداد","تیر","مرداد","شهریور","مهر","آبان","آذر","دی","بهمن","اسفند"];
+   const canonical=[metricWords[intent.metric]||"",question,intent.office?("امور "+String(intent.office).replace(/^امور\\s*/,"")):"",intent.city?("شهر "+intent.city):"",intent.usage?("کاربری "+intent.usage):"",intent.settlement==="rural"?"روستاها":intent.settlement==="urban"?"شهرها":"",intent.year?String(intent.year):"",intent.month?monthNames[Number(intent.month)]:"",intent.comparison_year?("مقایسه با سال "+intent.comparison_year):"",intent.task==="monthly"?"ماهانه":intent.task==="forecast"?"پیش‌بینی":""].filter(Boolean).join(" ");
    const useTrend=intent.dataset==="trend";
-   if(intent.task==="compare"&&!intent.comparison_year)throw new Error("سال مقایسه از سؤال استخراج نشد؛ سال مبنا را مشخص کنید.");
+   if(intent.task==="compare"&&(!intent.comparison_year||!intent.year))throw new Error("سال جاری یا سال مقایسه از سؤال استخراج نشد؛ هر دو سال را مشخص کنید.");
    const rec=await loadRecord(useTrend?"trend":"main");
    const answer=useTrend?answerTrend(canonical,rec,intent):answerBase(canonical,rec,intent);
    renderAnswer(pending,answer);const b=document.createElement("button");b.type="button";b.className="abfa-agent-speak";b.textContent="🔊 شنیدن پاسخ";b.addEventListener("click",()=>speak(answer));pending.appendChild(b);
