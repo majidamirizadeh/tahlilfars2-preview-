@@ -41,7 +41,6 @@ function detectTrendMetric(q){
  return "";
 }
 function fmtBase(v,id){const m=META[id]||{},n=m.format?m.format(v):Number(v||0).toLocaleString("fa-IR",{maximumFractionDigits:1}),u=m.unitFor?m.unitFor(v):m.unit||"";return u?n+" "+u:n;}
-function periodText(p){return p?.from&&p?.to?"بازه گزارش: "+p.from+" تا "+p.to:"";}
 async function loadRecord(id){
  let rec=await getCachedRecord(id);
  if(!rec){const r=await syncDataset(id);rec=r?.record||await getCachedRecord(id);}
@@ -74,8 +73,7 @@ function answerBase(q,rec,intent){
  const scope=detectBaseScope(rows,q);if(!scope.rows.length)return "برای دامنه‌ای که در سؤال گفته‌اید رکوردی در گزارش ۱۵۲۰ پیدا نکردم.";
  window.__REPORT_MONTHS=rec.processedData.period?.months||1;window.__REPORT_DAYS=rec.processedData.period?.days||1;
  let out="در "+scope.label+"، "+BASE_LABELS[id]+" برابر **"+fmtBase(calc(scope.rows,id),id)+"** است.";
- const p=periodText(rec.processedData.period);if(p)out+="\n\n"+p+".";
- return out+"\n\nمنبع: فایل ۱۵۲۰ و موتور شاخص‌های فعلی داشبورد.";
+ return out;
 }
 function detectTrendScope(model,q){
  const find=items=>items.slice().sort((a,b)=>b.t.length-a.t.length).find(x=>q.includes(normalize(x.t)));
@@ -127,8 +125,6 @@ function answerTrend(q,rec,intent){
  if(time.month)out+="، ماه "+MONTHS[time.month-1];
  out+=" برابر **"+fmtTrend(metric,value)+"** است.";
  if(!time.month&&indices.length>1){
-   const lastValue=metric==="ratio"?(it.income[last]>0?it.collection[last]/it.income[last]*100:0):(it[metric]?.[last]||0);
-   out+="\n\nآخرین ماه موجود ("+String(model.months[last]).slice(0,4)+"/"+String(model.months[last]).slice(4)+"): **"+fmtTrend(metric,lastValue)+"**.";
    if(q.includes("ماهانه")||q.includes("روند ماه")||q.includes("جزئیات ماه")){
      const monthly=indices.slice(-12).map(i=>{const v=metric==="ratio"?(it.income[i]>0?it.collection[i]/it.income[i]*100:0):(it[metric]?.[i]||0);return String(model.months[i]).slice(0,4)+"/"+String(model.months[i]).slice(4)+": "+fmtTrend(metric,v);});
      out+="\n\nمقادیر ماهانه (حداکثر ۱۲ ماه آخر):\n"+monthly.join("\n");
@@ -155,13 +151,11 @@ function answerTrend(q,rec,intent){
      }
    }
  }
- if(PARTS.includes(metric))out+="\n\nاین مقدار از جزء درآمد انتخاب‌شده در فایل ۱۵۰ تجمیع شده است.";
  if(q.includes("پیش‌بینی")){
    const forecast=forecastMetric(it,metric==="ratio"?"income":metric,model,3,{method:"auto",a:0,b:last});
    if(metric==="ratio")out+="\n\nبرای درصد وصول، پیش‌بینی مستقیم این نسخه فعال نیست؛ می‌توان درآمد و وصول پیش‌بینی‌شده را جداگانه بررسی کرد.";
    else if(forecast?.fc?.length)out+="\n\nپیش‌بینی سه ماه بعد (مدل خودکار موتور روند): "+forecast.fc.map((v,i)=>"ماه "+(i+1)+": "+fmtTrend(metric,v)).join("؛ ")+".";
  }
- out+="\n\nبازه فایل: "+model.period.from+" تا "+model.period.to+" · "+M+" ماه داده.\nمنبع: فایل ۱۵۰ پردازش‌شده و موتور محاسباتی اصلی تب روند.";
  return out;
 }
 function renderAnswer(el,text){
@@ -187,24 +181,34 @@ export function initSmartAgent(){
  root.innerHTML=`
  <button type="button" class="abfa-agent-fab" id="abfaAgentOpen" aria-label="باز کردن دستیار هوشمند" title="دستیار هوشمند"><span aria-hidden="true">✦</span><span class="abfa-agent-fab-label">دستیار</span></button>
  <section class="abfa-agent-panel" id="abfaAgentPanel" role="dialog" aria-modal="false" aria-labelledby="abfaAgentTitle" hidden>
- <header class="abfa-agent-head"><div><strong id="abfaAgentTitle">ABFA Smart Agent</strong><small>دستیار تحلیلی آبفا فارس</small></div><button type="button" id="abfaAgentClose" aria-label="بستن">×</button></header>
- <div class="abfa-agent-note">تحلیل سؤال با Groq؛ محاسبه فقط با داده‌ها و موتورهای داخلی گزارش ۱۵۲۰ و روند ۱۵۰. هیچ ردیف یا فایل داده‌ای به مدل ارسال نمی‌شود.</div>
- <div class="abfa-agent-messages" id="abfaAgentMessages" aria-live="polite"><div class="abfa-agent-message assistant">درباره شاخص‌های جاری یا روند مصرف، درآمد، وصول و درصد وصول سؤال کنید.</div></div>
- <form class="abfa-agent-form" id="abfaAgentForm"><textarea id="abfaAgentInput" rows="2" maxlength="500" placeholder="مثلاً روند وصول امور مرودشت در سال ۱۴۰۵ چگونه بوده؟" aria-label="متن سؤال"></textarea>
+ <header class="abfa-agent-head"><div class="abfa-agent-brand"><span class="abfa-agent-avatar">✦</span><div><strong id="abfaAgentTitle">دستیار آبفا</strong><small>آنلاین · آماده پاسخ‌گویی</small></div></div><div class="abfa-agent-head-actions"><button type="button" id="abfaAgentMenuBtn" aria-label="منوی گفتگو" title="منو">⋮</button><button type="button" id="abfaAgentClose" aria-label="بستن">×</button></div><div class="abfa-agent-menu" id="abfaAgentMenu" hidden><button type="button" id="abfaAgentNew">گفت‌وگوی جدید</button><button type="button" id="abfaAgentClear">پاک‌کردن گفتگو</button></div></header>
+ <div class="abfa-agent-messages" id="abfaAgentMessages" aria-live="polite"><div class="abfa-agent-message assistant">سلام. چه گزارشی می‌خواهید؟</div></div>
+ <div class="abfa-agent-reply-preview" id="abfaAgentReplyPreview" hidden><div><small>پاسخ به پیام</small><span id="abfaAgentReplyText"></span></div><button type="button" id="abfaAgentReplyCancel" aria-label="لغو پاسخ">×</button></div>
+ <form class="abfa-agent-form" id="abfaAgentForm"><textarea id="abfaAgentInput" rows="2" maxlength="500" placeholder="پیام بنویسید…" aria-label="متن سؤال"></textarea>
  <div class="abfa-agent-controls"><button type="button" id="abfaAgentMic" title="پرسش صوتی" aria-label="پرسش صوتی">🎙</button><button type="submit" id="abfaAgentSend">ارسال</button></div></form>
  <div class="abfa-agent-status" id="abfaAgentStatus">برای پرسش صوتی، اجازه میکروفون را بدهید.</div></section>`;
  document.body.appendChild(root);
- const panel=$("#abfaAgentPanel",root),input=$("#abfaAgentInput",root),messages=$("#abfaAgentMessages",root),status=$("#abfaAgentStatus",root),open=$("#abfaAgentOpen",root),close=$("#abfaAgentClose",root);
- const add=(kind,t)=>{const el=document.createElement("div");el.className="abfa-agent-message "+kind;el.textContent=t;messages.appendChild(el);messages.scrollTop=messages.scrollHeight;return el;};
+ const panel=$("#abfaAgentPanel",root),input=$("#abfaAgentInput",root),messages=$("#abfaAgentMessages",root),status=$("#abfaAgentStatus",root),open=$("#abfaAgentOpen",root),close=$("#abfaAgentClose",root),menu=$("#abfaAgentMenu",root),replyPreview=$("#abfaAgentReplyPreview",root),replyText=$("#abfaAgentReplyText",root);
+ let replyContext=null;
+ const add=(kind,t)=>{const el=document.createElement("div");el.className="abfa-agent-message "+kind;const body=document.createElement("div");body.className="abfa-agent-message-body";body.textContent=t;el.appendChild(body);messages.appendChild(el);messages.scrollTop=messages.scrollHeight;return el;};
+ const setReply=ctx=>{replyContext=ctx;replyPreview.hidden=!ctx;if(ctx){replyText.textContent=ctx.question;input.focus();}};
+ const clearChat=()=>{messages.innerHTML="";add("assistant","سلام. چه گزارشی می‌خواهید؟");setReply(null);status.textContent="";};
+ $("#abfaAgentMenuBtn",root).addEventListener("click",()=>{menu.hidden=!menu.hidden;});
+ $("#abfaAgentNew",root).addEventListener("click",()=>{clearChat();menu.hidden=true;});
+ $("#abfaAgentClear",root).addEventListener("click",()=>{clearChat();menu.hidden=true;});
+ $("#abfaAgentReplyCancel",root).addEventListener("click",()=>setReply(null));
  open.addEventListener("click",()=>{panel.hidden=false;open.hidden=true;input.focus();});
  close.addEventListener("click",()=>{panel.hidden=true;open.hidden=false;stopListening($("#abfaAgentMic",root));});
  document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!panel.hidden){panel.hidden=true;open.hidden=false;stopListening($("#abfaAgentMic",root));}});
  initVoice(input,$("#abfaAgentMic",root),status);
  $("#abfaAgentForm",root).addEventListener("submit",async e=>{
-  e.preventDefault();const question=input.value.trim();if(!question)return;input.value="";add("user",question);
-  const pending=add("assistant","در حال تحلیل سؤال و آماده‌سازی محاسبه…"),send=$("#abfaAgentSend",root);send.disabled=true;
+  e.preventDefault();const question=input.value.trim();if(!question)return;input.value="";
+  const context=replyContext;setReply(null);
+  const contextualQuestion=context?(("سؤال قبلی: "+context.question+"؛ درخواست تکمیلی: "+question).slice(0,500)):question;
+  add("user",question);
+  const pending=add("assistant","در حال بررسی…"),send=$("#abfaAgentSend",root);send.disabled=true;
   try{
-   const parsed=await parseAgentQuestion(question),intent=parsed.intent;
+   const parsed=await parseAgentQuestion(contextualQuestion),intent=parsed.intent;
    if(!intent||intent.metric==="unknown")throw new Error("شاخص سؤال مشخص نشد. نام شاخص را دقیق‌تر بیان کنید.");
    const metricWords={customers:"تعداد مشترک",consumption:"مصرف",income:"درآمد",collection:"وصول",ratio:"درصد وصول",idxCollection:"درصد وصول",idxCycle:"دوره وصول مطالبات",debtRisk:"شاخص ریسک بدهی",debtGrowth:"درصد رشد بدهی",idxPrice:"قیمت هر مترمکعب",perCollection:"سرانه وصول",perIncome:"سرانه درآمد",perConsumption:"سرانه مصرف",perDebt:"سرانه بدهی",debtStart:"بدهی ابتدای دوره",debtEnd:"مانده بدهی",water:"آب بها",sewage:"فاضلاب بها",excess:"مازاد ظرفیت",hot:"فصل گرم",tax:"مالیات",other:"سایر درآمد"};
    const monthNames=["","فروردین","اردیبهشت","خرداد","تیر","مرداد","شهریور","مهر","آبان","آذر","دی","بهمن","اسفند"];
@@ -213,9 +217,12 @@ export function initSmartAgent(){
    if(intent.task==="compare"&&(!intent.comparison_year||!intent.year))throw new Error("سال جاری یا سال مقایسه از سؤال استخراج نشد؛ هر دو سال را مشخص کنید.");
    const rec=await loadRecord(useTrend?"trend":"main");
    const answer=useTrend?answerTrend(canonical,rec,intent):answerBase(canonical,rec,intent);
-   renderAnswer(pending,answer);const b=document.createElement("button");b.type="button";b.className="abfa-agent-speak";b.textContent="🔊 شنیدن پاسخ";b.addEventListener("click",()=>speak(answer));pending.appendChild(b);
-   const quota=parsed.quota||{};status.textContent="پاسخ از موتور داخلی آماده شد. درخواست روزانه: "+(quota.used??"—")+"/"+(quota.limit??"۳۰۰");
-  }catch(err){pending.textContent=err.message||"دریافت داده برای پاسخ ممکن نشد.";status.textContent="پاسخ آماده نشد.";}
+   renderAnswer(pending.querySelector(".abfa-agent-message-body"),answer);
+   const actions=document.createElement("div");actions.className="abfa-agent-message-actions";
+   const replyBtn=document.createElement("button");replyBtn.type="button";replyBtn.textContent="پاسخ";replyBtn.addEventListener("click",()=>setReply({question:contextualQuestion,answer,intent,dataset:useTrend?"trend":"main"}));actions.appendChild(replyBtn);
+   const speakBtn=document.createElement("button");speakBtn.type="button";speakBtn.textContent="🔊";speakBtn.title="شنیدن پاسخ";speakBtn.addEventListener("click",()=>speak(answer));actions.appendChild(speakBtn);pending.appendChild(actions);
+   status.textContent="";
+  }catch(err){pending.querySelector(".abfa-agent-message-body").textContent=err.message||"پاسخ آماده نشد.";status.textContent="";}
   finally{send.disabled=false;}
  });
 }
