@@ -1,6 +1,6 @@
 /* دستیار تحلیلی آبفا: پرسش قاعده‌محور روی Datasetهای ۱۵۲۰ و ۱۵۰؛ بدون ارسال داده به API بیرونی. */
 import {getCachedRecord, syncDataset} from "../data/dataLoader.js";
-import {isLoggedIn} from "../auth/auth.js";
+import {isAdmin, parseAgentQuestion} from "../auth/auth.js";
 import {META, calc} from "../engines/metrics.js";
 import {prepare, filterRecs, sumItems, over, MAIN, METRICS as TREND_METRICS, PARTS, fmtFa, forecastMetric} from "../engines/trendEngine.js";
 
@@ -67,8 +67,8 @@ function detectBaseScope(rows,q){
  }
  return {rows:filtered,label:label||"استان فارس",level};
 }
-function answerBase(q,rec){
- const rows=rec.processedData.rows,id=detectBaseMetric(q);
+function answerBase(q,rec,intent){
+ const rows=rec.processedData.rows,id=intent?.metric&&BASE_LABELS[intent.metric]?intent.metric:detectBaseMetric(q);
  if(!id)return "شاخص گزارش ۱۵۲۰ مشخص نیست. درباره تعداد مشترک، مصرف، درآمد، وصول، بدهی، درصد وصول، دوره وصول، ریسک بدهی و سرانه‌ها سؤال کنید.";
  const scope=detectBaseScope(rows,q);if(!scope.rows.length)return "برای دامنه‌ای که در سؤال گفته‌اید رکوردی در گزارش ۱۵۲۰ پیدا نکردم.";
  window.__REPORT_MONTHS=rec.processedData.period?.months||1;window.__REPORT_DAYS=rec.processedData.period?.days||1;
@@ -107,12 +107,12 @@ function fmtTrend(id,v){
  const n=fmtFa(v,unit==="pct"?1:Math.abs(v)>=1e9?2:Math.abs(v)>=1e6?1:0);
  return id==="ratio"?n+"٪":id==="consumption"?n+" مترمکعب":n+" ریال";
 }
-function answerTrend(q,rec){
+function answerTrend(q,rec,intent){
  const model=prepare(rec.processedData),M=model.months.length;
  const scope=detectTrendScope(model,q);if(scope.error)return scope.error;
- const filtered=filterRecs(model,{armed:"with",settlement:"all",pars:new Set(scope.pars),cities:new Set(scope.cities),bts:new Set(scope.bts)});
+ const filtered=filterRecs(model,{armed:"with",settlement:scope.settlement,pars:new Set(scope.pars),cities:new Set(scope.cities),bts:new Set(scope.bts)});
  if(!filtered.length)return "برای این ترکیب فیلتر در فایل ۱۵۰ داده‌ای پیدا نشد.";
- const it=sumItems(filtered,M),metric=detectTrendMetric(q)||"consumption",time=detectTime(model,q);
+ const it=sumItems(filtered,M),metric=(intent?.metric&&TREND_METRICS[intent.metric]?intent.metric:detectTrendMetric(q))||"consumption",detectedTime=detectTime(model,q),time={year:intent?.year?String(intent.year):detectedTime.year,month:intent?.month||detectedTime.month};
  const indices=[];for(let i=0;i<M;i++){const c=String(model.months[i]);if((!time.year||c.slice(0,4)===time.year)&&(!time.month||Number(c.slice(4))===time.month))indices.push(i);}
  if(!indices.length)return "برای سال/ماه درخواستی داده‌ای در فایل ۱۵۰ وجود ندارد.";
  const title=TREND_METRICS[metric]?.t||metric,first=indices[0],last=indices.at(-1);
@@ -130,6 +130,25 @@ function answerTrend(q,rec){
    if(q.includes("ماهانه")||q.includes("روند ماه")||q.includes("جزئیات ماه")){
      const monthly=indices.slice(-12).map(i=>{const v=metric==="ratio"?(it.income[i]>0?it.collection[i]/it.income[i]*100:0):(it[metric]?.[i]||0);return String(model.months[i]).slice(0,4)+"/"+String(model.months[i]).slice(4)+": "+fmtTrend(metric,v);});
      out+="\n\nمقادیر ماهانه (حداکثر ۱۲ ماه آخر):\n"+monthly.join("\n");
+   }
+ }
+ if(intent?.task==="compare"||intent?.comparison_year){
+   const compareYear=String(intent?.comparison_year||"");
+   if(!compareYear) out+="\n\nبرای مقایسه، سال مبنا در سؤال مشخص نشده است.";
+   else{
+     const compareIndices=[];
+     for(let i=0;i<M;i++){const c=String(model.months[i]);if(c.slice(0,4)===compareYear&&(!time.month||Number(c.slice(4))===time.month))compareIndices.push(i);}
+     if(!compareIndices.length) out+="\n\nبرای سال مقایسه "+compareYear+" داده‌ای در فایل ۱۵۰ وجود ندارد.";
+     else{
+       const compareIncome=compareIndices.reduce((z,i)=>z+(it.income[i]||0),0);
+       const compareValue=metric==="ratio"?(compareIncome>0?compareIndices.reduce((z,i)=>z+(it.collection[i]||0),0)/compareIncome*100:0):compareIndices.reduce((z,i)=>z+(it[metric]?.[i]||0),0);
+       const change=value-compareValue;
+       const changePct=compareValue!==0?(change/Math.abs(compareValue))*100:null;
+       out+="\n\nمقایسه با سال "+compareYear+": **"+fmtTrend(metric,compareValue)+"**.";
+       if(metric==="ratio") out+="\n\nتغییر نسبت به سال مقایسه: **"+(change>=0?"+":"")+fmtFa(change,1)+" واحد درصد**.";
+       else if(changePct!==null) out+="\n\nتغییر نسبت به سال مقایسه: **"+(changePct>=0?"+":"")+fmtFa(changePct,1)+"٪**.";
+       else out+="\n\nدرصد تغییر محاسبه نشد؛ مقدار سال مقایسه صفر است.";
+     }
    }
  }
  if(PARTS.includes(metric))out+="\n\nاین مقدار از جزء درآمد انتخاب‌شده در فایل ۱۵۰ تجمیع شده است.";
@@ -159,13 +178,13 @@ function initVoice(input,button,status){
  });
 }
 export function initSmartAgent(){
- if(initialized||!isLoggedIn())return;initialized=true;
+ if(initialized||!isAdmin())return;initialized=true;
  const root=document.createElement("div");root.id="abfaAgentRoot";
  root.innerHTML=`
  <button type="button" class="abfa-agent-fab" id="abfaAgentOpen" aria-label="باز کردن دستیار هوشمند" title="دستیار هوشمند"><span aria-hidden="true">✦</span><span class="abfa-agent-fab-label">دستیار</span></button>
  <section class="abfa-agent-panel" id="abfaAgentPanel" role="dialog" aria-modal="false" aria-labelledby="abfaAgentTitle" hidden>
  <header class="abfa-agent-head"><div><strong id="abfaAgentTitle">ABFA Smart Agent</strong><small>دستیار تحلیلی آبفا فارس</small></div><button type="button" id="abfaAgentClose" aria-label="بستن">×</button></header>
- <div class="abfa-agent-note">نسخه قاعده‌محور؛ گزارش ۱۵۲۰ و روند ماهانه فایل ۱۵۰. بدون ارسال داده به سرویس مدل زبانی.</div>
+ <div class="abfa-agent-note">تحلیل سؤال با Groq؛ محاسبه فقط با داده‌ها و موتورهای داخلی گزارش ۱۵۲۰ و روند ۱۵۰. هیچ ردیف یا فایل داده‌ای به مدل ارسال نمی‌شود.</div>
  <div class="abfa-agent-messages" id="abfaAgentMessages" aria-live="polite"><div class="abfa-agent-message assistant">درباره شاخص‌های جاری یا روند مصرف، درآمد، وصول و درصد وصول سؤال کنید.</div></div>
  <form class="abfa-agent-form" id="abfaAgentForm"><textarea id="abfaAgentInput" rows="2" maxlength="500" placeholder="مثلاً روند وصول امور مرودشت در سال ۱۴۰۵ چگونه بوده؟" aria-label="متن سؤال"></textarea>
  <div class="abfa-agent-controls"><button type="button" id="abfaAgentMic" title="پرسش صوتی" aria-label="پرسش صوتی">🎙</button><button type="submit" id="abfaAgentSend">ارسال</button></div></form>
@@ -179,16 +198,18 @@ export function initSmartAgent(){
  initVoice(input,$("#abfaAgentMic",root),status);
  $("#abfaAgentForm",root).addEventListener("submit",async e=>{
   e.preventDefault();const question=input.value.trim();if(!question)return;input.value="";add("user",question);
-  const pending=add("assistant","در حال بررسی داده‌های داشبورد…"),send=$("#abfaAgentSend",root);send.disabled=true;
+  const pending=add("assistant","در حال تحلیل سؤال و آماده‌سازی محاسبه…"),send=$("#abfaAgentSend",root);send.disabled=true;
   try{
-   const q=normalize(question),trendWords=["روند","ماهانه","ماه‌های","سالانه","پیش‌بینی","فایل ۱۵۰","۱۵۰","تاریخی"];
-   // سال شمسی باید با یک رقم چهاررقمی ۱۴۰۰ تا ۱۴۹۹ (پس از نرمال‌سازی) تشخیص داده شود.
-   const hasYear=/(?:^|\D)14\d{2}(?:\D|$)/.test(q);
-   const useTrend=trendWords.some(w=>q.includes(normalize(w)))||hasYear||MONTHS.some(m=>q.includes(normalize(m)))||contains(q,["فاضلاب بها","آب بها","مازاد ظرفیت","فصل گرم"]);
+   const parsed=await parseAgentQuestion(question),intent=parsed.intent;
+   if(!intent||intent.metric==="unknown")throw new Error("شاخص سؤال مشخص نشد. نام شاخص را دقیق‌تر بیان کنید.");
+   const metricWords={customers:"تعداد مشترک",consumption:"مصرف",income:"درآمد",collection:"وصول",ratio:"درصد وصول",idxCollection:"درصد وصول",idxCycle:"دوره وصول مطالبات",debtRisk:"شاخص ریسک بدهی",debtGrowth:"درصد رشد بدهی",idxPrice:"قیمت هر مترمکعب",perCollection:"سرانه وصول",perIncome:"سرانه درآمد",perConsumption:"سرانه مصرف",perDebt:"سرانه بدهی",debtStart:"بدهی ابتدای دوره",debtEnd:"مانده بدهی",water:"آب بها",sewage:"فاضلاب بها",excess:"مازاد ظرفیت",hot:"فصل گرم",tax:"مالیات",other:"سایر درآمد"};
+   const canonical=[metricWords[intent.metric]||"",question,intent.office||"",intent.city||"",intent.usage||"",intent.settlement==="rural"?"روستاها":intent.settlement==="urban"?"شهرها":""].filter(Boolean).join(" ");
+   const useTrend=intent.dataset==="trend";
+   if(intent.task==="compare"&&!intent.comparison_year)throw new Error("سال مقایسه از سؤال استخراج نشد؛ سال مبنا را مشخص کنید.");
    const rec=await loadRecord(useTrend?"trend":"main");
-   const answer=useTrend?answerTrend(q,rec):answerBase(q,rec);
+   const answer=useTrend?answerTrend(canonical,rec,intent):answerBase(canonical,rec,intent);
    renderAnswer(pending,answer);const b=document.createElement("button");b.type="button";b.className="abfa-agent-speak";b.textContent="🔊 شنیدن پاسخ";b.addEventListener("click",()=>speak(answer));pending.appendChild(b);
-   status.textContent="پاسخ بر اساس داده پردازش‌شده آماده شد.";
+   const quota=parsed.quota||{};status.textContent="پاسخ از موتور داخلی آماده شد. درخواست روزانه: "+(quota.used??"—")+"/"+(quota.limit??"۳۰۰");
   }catch(err){pending.textContent=err.message||"دریافت داده برای پاسخ ممکن نشد.";status.textContent="پاسخ آماده نشد.";}
   finally{send.disabled=false;}
  });
