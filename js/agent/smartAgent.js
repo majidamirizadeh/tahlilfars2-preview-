@@ -81,8 +81,8 @@ function answerBase(q,rec,intent){
 function answerAnomaly(q,rec){
  const rows=rec.processedData.rows||[],scope=detectBaseScope(rows,q);
  if(!scope.rows.length)return "برای محدوده موردنظر داده‌ای در گزارش ۱۵۲۰ پیدا نشد.";
- const keys=new Set(scope.rows.map(r=>[r.area,r.city,r.usage].join("\\u0000")));
- const result=analyzeAnomalies(rows),selected=result.records.filter(r=>keys.has([r.area,r.city,r.usage].join("\\u0000")));
+ const keys=new Set(scope.rows.map(r=>[r.area,r.city,r.usage].join("\u0000")));
+ const result=analyzeAnomalies(rows),selected=result.records.filter(r=>keys.has([r.area,r.city,r.usage].join("\u0000")));
  if(!selected.length)return "برای این محدوده رکورد قابل تحلیل پیدا نشد.";
  const labels={veryHighPer:"سرانه بسیار بالا",veryLowPer:"سرانه بسیار پایین",zero:"صفرمصرف",highZeroRate:"نرخ بالای صفرمصرف",ciVeryHigh:"تمرکز مصرف بالا",ciVeryLow:"تمرکز مصرف پایین",highVolume:"حجم مصرف بالا",manyCustLowUse:"مشترک زیاد با مصرف کم"};
  const rows2=selected.map(r=>({r,a:r.affairsAnalysis||{}}));
@@ -96,16 +96,16 @@ function answerAnomaly(q,rec){
  if(zero.length)out.push("اقدام پیشنهادی برای صفرمصرف‌ها: بررسی قرائت، کنتور، ثبت اطلاعات و دوره صدور.");
  if(flagged.some(x=>x.a.alertTypes?.includes("veryHighPer")||x.a.alertTypes?.includes("ciVeryHigh")))out.push("برداشت آماری: بخشی از رکوردها سرانه یا تمرکز مصرف بالاتری از جامعه مرجع دارند؛ کاربری، ترکیب مشترکان و صحت قرائت باید بررسی شود.");
  out.push("این هشدارها اولویت بررسی‌اند، نه اثبات هدررفت، تخلف یا علت فیزیکی. آستانه‌ها تابع تنظیمات تب تحلیل ناهنجاری هستند.");
- return out.join("\\n");
+ return out.join("\n");
 }
 function detectTariffScenario(q,model){
- const m=q.match(/(\\d+(?:\\.\\d+)?)\\s*درصد/);
+ const m=q.match(/(\d+(?:\.\d+)?)\s*درصد/);
  if(!m||!contains(q,["تعرفه","افزایش نرخ","افزایش تعرفه"]))return null;
  const pct=Number(m[1]);if(!Number.isFinite(pct)||pct < -50||pct>300)return {error:"درصد سناریوی تعرفه باید بین ۵۰- تا ۳۰۰ باشد."};
  let month=0;for(let i=0;i<MONTHS.length;i++)if(q.includes(normalize(MONTHS[i])))month=i+1;
  const last=String(model.months.at(-1)||"");
  if(!month){const next=addMonths(last,1);return {pct,year:+next.slice(0,4),month:+next.slice(4),assumption:"ماه شروع مشخص نشده؛ از ماه بعد از آخرین داده اعمال شد."};}
- const y=q.match(/(?:^|\\D)(14\\d{2})(?:\\D|$)/),year=y?+y[1]:(+last.slice(0,4))+(month<=+last.slice(4)?1:0);
+ const y=q.match(/(?:^|\D)(14\d{2})(?:\D|$)/),year=y?+y[1]:(+last.slice(0,4))+(month<=+last.slice(4)?1:0);
  return {pct,year,month,assumption:y?"سال در سؤال مشخص شده است.":"سال مشخص نشده؛ نزدیک‌ترین ماه آینده در نظر گرفته شد."};
 }
 
@@ -188,22 +188,22 @@ function answerTrend(q,rec,intent){
  const wantsForecast=contains(q,["پیش‌بینی","پیش بینی"])||intent?.task==="forecast"||contains(q,["تا پایان سال","پایان سال","آخر سال"]);
  if(wantsForecast){
   const tariff=detectTariffScenario(q,model),scenarioOverride=tariff?{tp:tariff.pct/100,xp:0,tf:String(tariff.year)+String(tariff.month).padStart(2,"0"),xf:"999999"}:undefined;
-  const yearEndAsk=contains(q,["تا پایان سال","پایان سال","آخر سال"]),hm=q.match(/(\\d+)\\s*ماه/),h=Math.max(1,Math.min(12,hm?+hm[1]:3));
-  if(tariff?.error)out+="\\n\\n"+tariff.error;
-  else if(metric==="ratio")out+="\\n\\nدرصد وصول باید از جمع پیش‌بینی وصول تقسیم بر جمع پیش‌بینی درآمد محاسبه شود؛ پیش‌بینی مستقیم آن در این پاسخ ارائه نمی‌شود.";
+  const yearEndAsk=contains(q,["تا پایان سال","پایان سال","آخر سال"]),hm=q.match(/(\d+)\s*ماه/),h=Math.max(1,Math.min(12,hm?+hm[1]:3));
+  if(tariff?.error)out+="\n\n"+tariff.error;
+  else if(metric==="ratio")out+="\n\nدرصد وصول باید از جمع پیش‌بینی وصول تقسیم بر جمع پیش‌بینی درآمد محاسبه شود؛ پیش‌بینی مستقیم آن در این پاسخ ارائه نمی‌شود.";
   else if(yearEndAsk){
    const ye=yearEnd(it,metric,model,{method:"auto",scenarioOverride});
-   if(!ye)out+="\\n\\nبرای سال جاری ماه پیش‌بینی باقی نمانده است.";
-   else{out+="\\n\\nپیش‌بینی پایان سال "+ye.year+" برای "+(TREND_METRICS[metric]?.t||metric)+": **"+fmtTrend(metric,ye.total)+"**؛ واقعی تا "+MONTHS[+String(model.months[ye.r.origin]).slice(4)-1]+" برابر "+fmtTrend(metric,ye.ytd)+" و پیش‌بینی "+fmtFa(ye.left)+" ماه باقی‌مانده. بازه مدل: "+fmtTrend(metric,ye.lo)+" تا "+fmtTrend(metric,ye.hi)+".";if(ye.r.rel?.msg)out+="\\nاتکاپذیری مدل: "+ye.r.rel.msg;}
+   if(!ye)out+="\n\nبرای سال جاری ماه پیش‌بینی باقی نمانده است.";
+   else{out+="\n\nپیش‌بینی پایان سال "+ye.year+" برای "+(TREND_METRICS[metric]?.t||metric)+": **"+fmtTrend(metric,ye.total)+"**؛ واقعی تا "+MONTHS[+String(model.months[ye.r.origin]).slice(4)-1]+" برابر "+fmtTrend(metric,ye.ytd)+" و پیش‌بینی "+fmtFa(ye.left)+" ماه باقی‌مانده. بازه مدل: "+fmtTrend(metric,ye.lo)+" تا "+fmtTrend(metric,ye.hi)+".";if(ye.r.rel?.msg)out+="\nاتکاپذیری مدل: "+ye.r.rel.msg;}
   }else{
    const fc=forecastMetric(it,metric,model,h,{method:"auto",a:0,b:last,scenarioOverride});
-   if(fc?.fc?.length)out+="\\n\\nپیش‌بینی "+fmtFa(fc.fc.length)+" ماه آینده: "+fc.fc.map((v,i)=>"ماه "+(i+1)+": "+fmtTrend(metric,v)).join("؛ ")+".";
-   if(fc?.note)out+="\\n"+fc.note;
+   if(fc?.fc?.length)out+="\n\nپیش‌بینی "+fmtFa(fc.fc.length)+" ماه آینده: "+fc.fc.map((v,i)=>"ماه "+(i+1)+": "+fmtTrend(metric,v)).join("؛ ")+".";
+   if(fc?.note)out+="\n"+fc.note;
   }
   if(tariff){
-   out+="\\n\\nسناریوی تعرفه: افزایش "+fmtFa(tariff.pct,1)+"٪ از "+MONTHS[tariff.month-1]+" "+tariff.year+" اعمال شد. "+tariff.assumption;
-   if(metric==="consumption")out+="\\nاین سناریو پیش‌بینی مصرف فیزیکی را تغییر نمی‌دهد؛ در موتور فعلی کشش قیمتی/رفتاری برای برآورد تغییر مصرف تعریف نشده است. عدد مصرف، پیش‌بینی پایه است.";
-   for(const mid of ["income","collection"]){if(metric===mid)continue;const sy=yearEndAsk?yearEnd(it,mid,model,{method:"auto",scenarioOverride}):null;if(sy)out+="\\nپیش‌بینی سناریویی پایان سال "+sy.year+" برای "+TREND_METRICS[mid].t+": **"+fmtTrend(mid,sy.total)+"** (با فرض ثابت ماندن ترکیب اجزای درآمد و نسبت وصول).";}
+   out+="\n\nسناریوی تعرفه: افزایش "+fmtFa(tariff.pct,1)+"٪ از "+MONTHS[tariff.month-1]+" "+tariff.year+" اعمال شد. "+tariff.assumption;
+   if(metric==="consumption")out+="\nاین سناریو پیش‌بینی مصرف فیزیکی را تغییر نمی‌دهد؛ در موتور فعلی کشش قیمتی/رفتاری برای برآورد تغییر مصرف تعریف نشده است. عدد مصرف، پیش‌بینی پایه است.";
+   for(const mid of ["income","collection"]){if(metric===mid)continue;const sy=yearEndAsk?yearEnd(it,mid,model,{method:"auto",scenarioOverride}):null;if(sy)out+="\nپیش‌بینی سناریویی پایان سال "+sy.year+" برای "+TREND_METRICS[mid].t+": **"+fmtTrend(mid,sy.total)+"** (با فرض ثابت ماندن ترکیب اجزای درآمد و نسبت وصول).";}
   }
  }
  return out;
