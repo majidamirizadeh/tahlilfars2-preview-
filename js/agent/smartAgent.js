@@ -100,7 +100,7 @@ function answerAnomaly(q,rec){
  return out.join("\n");
 }
 function detectTariffScenario(q,model){
- const m=q.match(/(\d+(?:\.\d+)?)\s*درصد/);
+ const m=q.match(/(\d+(?:\.\d+)?)\s*(?:درصد|٪|%)/);
  if(!m||!contains(q,["تعرفه","افزایش نرخ","افزایش تعرفه"]))return null;
  const pct=Number(m[1]);if(!Number.isFinite(pct)||pct < -50||pct>300)return {error:"درصد سناریوی تعرفه باید بین ۵۰- تا ۳۰۰ باشد."};
  let month=0;for(let i=0;i<MONTHS.length;i++)if(q.includes(normalize(MONTHS[i])))month=i+1;
@@ -266,7 +266,7 @@ export function initSmartAgent(){
    const metricWords={customers:"تعداد مشترک",consumption:"مصرف",income:"درآمد",collection:"وصول",ratio:"درصد وصول",idxCollection:"درصد وصول",idxCycle:"دوره وصول مطالبات",debtRisk:"شاخص ریسک بدهی",debtGrowth:"درصد رشد بدهی",idxPrice:"قیمت هر مترمکعب",perCollection:"سرانه وصول",perIncome:"سرانه درآمد",perConsumption:"سرانه مصرف",perDebt:"سرانه بدهی",debtStart:"بدهی ابتدای دوره",debtEnd:"مانده بدهی",water:"آب بها",sewage:"فاضلاب بها",excess:"مازاد ظرفیت",hot:"فصل گرم",tax:"مالیات",other:"سایر درآمد"};
    const monthNames=["","فروردین","اردیبهشت","خرداد","تیر","مرداد","شهریور","مهر","آبان","آذر","دی","بهمن","اسفند"];
    const canonical=[metricWords[intent.metric]||"",question,intent.office?("امور "+String(intent.office).replace(/^امور\\s*/,"")):"",intent.city?("شهر "+intent.city):"",intent.usage?("کاربری "+intent.usage):"",intent.settlement==="rural"?"روستاها":intent.settlement==="urban"?"شهرها":"",intent.year?String(intent.year):"",intent.month?monthNames[Number(intent.month)]:"",intent.comparison_year?("مقایسه با سال "+intent.comparison_year):"",intent.task==="monthly"?"ماهانه":intent.task==="forecast"?"پیش‌بینی":""].filter(Boolean).join(" ");
-   const wantsForecast=contains(normalize(question),["پیش‌بینی","پیش بینی","تا پایان سال","پایان سال"]);
+   const wantsForecast=contains(normalize(question),["پیش‌بینی","پیش بینی","تا پایان سال","پایان سال"])||intent.task==="forecast";
    const wantsAnomaly=(descriptiveQuestion||contains(normalize(question),["صفرمصرف","سرانه بالا","تمرکز مصرف"]))&&!wantsForecast;
    const useTrend=!wantsAnomaly&&(intent.dataset==="trend"||wantsForecast);
    if(intent.task==="compare"&&(!intent.comparison_year||!intent.year))throw new Error("سال جاری یا سال مقایسه از سؤال استخراج نشد؛ هر دو سال را مشخص کنید.");
