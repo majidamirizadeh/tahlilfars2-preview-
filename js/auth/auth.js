@@ -37,6 +37,32 @@ export function isAdmin() {
   const u = getUser();
   return !!u && u.role === "admin" && isLoggedIn();
 }
+export function isMainAdmin() {
+  const u = getUser();
+  return !!u && u.username === "00" && isLoggedIn();
+}
+export function getAccess() {
+  const u = getUser();
+  const a = u?.access || {};
+  const menus = a.menus || {};
+  return {
+    menus: {home:menus.home!==false, analysis:menus.analysis!==false, trend:menus.trend!==false, report:menus.report!==false},
+    agent: typeof a.agent === "boolean" ? a.agent : !!(u && u.role === "admin"),
+    dailyLimit: Number.isFinite(Number(a.dailyLimit)) ? Number(a.dailyLimit) : (u?.role === "admin" ? 300 : 0)
+  };
+}
+export function canUseAgent() {
+  const a=getAccess();
+  return isLoggedIn() && !!a.agent && a.dailyLimit>0;
+}
+export function canUseMenu(key) {
+  return isLoggedIn() && getAccess().menus[key] !== false;
+}
+function updateStoredUser(data) {
+  const u=getUser();
+  if(!u) return;
+  safeSet(USER_KEY,JSON.stringify({...u,role:data.role||u.role,access:data.access||u.access}));
+}
 
 function setSession(token, user, expiresInSec) {
   safeSet(TOKEN_KEY, token);
@@ -101,7 +127,7 @@ export function warmUp() {
 
 export async function login(username, password) {
   const data = await api("login", { username, password });
-  setSession(data.token, { username: data.username, role: data.role }, data.expiresIn);
+  setSession(data.token, { username: data.username, role: data.role, access: data.access }, data.expiresIn);
   memoManifest(data.manifest);
   return data;
 }
@@ -111,17 +137,23 @@ export async function logout() {
   await endSession("logout", { notify: false });
 }
 
-export async function me() { return api("me"); }
+export async function me() {
+  const data=await api("me");
+  updateStoredUser(data);
+  return data;
+}
 
 /** تحلیل امن سؤال با مدل زبانی؛ فقط مدیر مجاز است و متن سؤال، نه داده‌های داشبورد، به سرور ارسال می‌شود. */
 export async function parseAgentQuestion(question) {
-  if (!isAdmin()) throw Object.assign(new Error("دسترسی دستیار هوشمند فقط برای مدیران فعال است."), { code: "FORBIDDEN" });
+  if (!canUseAgent()) throw Object.assign(new Error("دسترسی دستیار هوشمند برای حساب شما فعال نیست."), { code: "FORBIDDEN" });
   const q = String(question || "").trim();
   if (q.length < 3 || q.length > 500) throw new Error("متن سؤال باید بین ۳ تا ۵۰۰ نویسه باشد.");
   return api("agentparse", { question: q }, { timeoutMs: 45000 });
 }
 
 export async function listUsers() { return api("listusers"); }
+export async function updateUserAccess(username, access) { return api("updateuseraccess", {username, access}); }
+export async function getAgentStats() { return api("agentstats"); }
 export async function createUser(username, password, role = "user") { return api("createuser", { username, password, role }); }
 export async function changePassword(username, password) {
   const data = await api("changepassword", { username, password });
@@ -149,7 +181,7 @@ export async function fetchSecureFile(name) {
 export async function fetchSecureManifest({ fresh = false } = {}) {
   if (!fresh) { const m = peekManifest(); if (m) return m; }
   const d = await api("bootstrap", { fresh });
-  if (d.role && getUser() && d.role !== getUser().role) safeSet(USER_KEY, JSON.stringify({ ...getUser(), role: d.role }));
+  if (d.role && getUser()) updateStoredUser(d);
   return memoManifest(d.manifest);
 }
 
