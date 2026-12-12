@@ -6,7 +6,7 @@ import {registerPWA} from "./core/pwa.js";
 import {uniqueSorted} from "./filters/filters.js";
 import {render as renderProvince} from "./dashboards/overview.js";
 import {renderMap} from "./dashboards/map.js";
-import {isLoggedIn, login, logout, isAdmin, getUser, hasSessionResidue, endSession, warmUp} from "./auth/auth.js";
+import {isLoggedIn, login, logout, isAdmin, getUser, hasSessionResidue, endSession, warmUp, canUseMenu, canUseAgent, me} from "./auth/auth.js";
 import {USE_SECURE_BACKEND} from "./core/constants.js";
 /* داشبوردهای سنگین (رتبه/مصرف/مالی/گزارش) فقط هنگام اولین ورود به تب Load می‌شوند */
 const VIEW_LOADERS={
@@ -661,14 +661,30 @@ window.addEventListener("map-mode-change",e=>{
 if(window.lucide)lucide.createIcons();
 
 /* ---- Auth gate ---- */
+function applyMenuPermissions() {
+  const map={home:"home",analysis:"analysis",trend:"trend",report:"report"};
+  $(".ribbon-item").forEach(el=>{
+    const allowed=canUseMenu(map[el.dataset.group]||"home");
+    el.hidden=!allowed;
+    el.setAttribute("aria-hidden",String(!allowed));
+  });
+  const allowedGroups=Object.keys(map).filter(k=>canUseMenu(map[k]));
+  if(allowedGroups.length && !canUseMenu(VIEW_GROUP[state.view]||"home")){
+    const first=allowedGroups[0];
+    setView(first==="analysis"?"anomaly":first);
+  }
+}
 function showApp() {
   const overlay = document.getElementById("loginOverlay");
   const shell = document.getElementById("appShell");
   if (overlay) overlay.hidden = true;
   if (shell) shell.hidden = false;
+  // مجوزهای سرور تازه‌سازی می‌شوند؛ در صورت نشست قدیمی، دسترسی‌های ذخیره‌شده به‌روز خواهد شد.
+  me().catch(e=>console.warn("Permission refresh failed",e)).finally(()=>{
+    applyMenuPermissions();
+    if(canUseAgent()) import("./agent/smartAgent.js").then(m=>m.initSmartAgent()).catch(e=>console.warn("Smart Agent load failed",e));
+  });
   boot();
-  // دستیار شناور فقط پس از احراز هویت ساخته می‌شود؛ بارگذاری آن مانع شروع داشبورد نیست.
-  import("./agent/smartAgent.js").then(m=>m.initSmartAgent()).catch(e=>console.warn("Smart Agent load failed",e));
   registerPWA();
 }
 
