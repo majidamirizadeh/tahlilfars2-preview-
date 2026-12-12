@@ -1,0 +1,176 @@
+/* دستیار تحلیلی آبفا: پرسش قاعده‌محور روی Datasetهای ۱۵۲۰ و ۱۵۰؛ بدون ارسال داده به API بیرونی. */
+import {getCachedRecord, syncDataset} from "../data/dataLoader.js";
+import {isLoggedIn} from "../auth/auth.js";
+import {META, calc} from "../engines/metrics.js";
+import {prepare, filterRecs, sumItems, over, MAIN, METRICS as TREND_METRICS, PARTS, fmtFa, forecastMetric} from "../engines/trendEngine.js";
+
+let initialized=false, recognition=null, listening=false;
+const $=(s,root=document)=>root.querySelector(s);
+const normalize=value=>String(value??"").replace(/[۰-۹]/g,d=>"۰۱۲۳۴۵۶۷۸۹".indexOf(d))
+ .replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d)).replace(/ي/g,"ی").replace(/ك/g,"ک")
+ .replace(/[‌\s]+/g," ").replace(/[؟?،,؛;.!:()\[\]{}]/g," ").trim().toLowerCase();
+
+const BASE_METRICS=[
+ {id:"idxCycle",words:["دوره وصول مطالبات","دوره وصول","مدت وصول","چرخه وصول"]},
+ {id:"idxCollection",words:["درصد وصول","درصد جذب","نرخ وصول","درصد جذب وصول"]},
+ {id:"debtRisk",words:["ریسک بدهی","شاخص ریسک"]},{id:"debtGrowth",words:["رشد بدهی","درصد رشد بدهی"]},
+ {id:"idxPrice",words:["قیمت هر متر","قیمت آب","قیمت فروش"]},
+ {id:"perCollection",words:["سرانه وصول"]},{id:"perIncome",words:["سرانه درآمد"]},
+ {id:"perConsumption",words:["سرانه مصرف"]},{id:"perDebt",words:["سرانه بدهی"]},
+ {id:"debtStart",words:["بدهی اول دوره","بدهی ابتدای دوره"]},{id:"debtEnd",words:["بدهی","مانده مطالبات","مانده بدهی"]},
+ {id:"collection",words:["وصول","دریافتی","وصولی"]},{id:"consumption",words:["مصرف","آب مصرفی"]},
+ {id:"income",words:["درآمد","فروش","آب بها"]},{id:"customers",words:["مشترک","اشتراک"]}
+];
+const BASE_LABELS={idxCycle:"دوره وصول مطالبات",idxCollection:"درصد وصول",debtRisk:"شاخص ریسک بدهی",debtGrowth:"درصد رشد بدهی",
+ idxPrice:"قیمت هر مترمکعب",debtStart:"بدهی ابتدای دوره",debtEnd:"بدهی پایان دوره",collection:"وصول",consumption:"مصرف",
+ income:"درآمد",customers:"تعداد مشترک",perCollection:"سرانه وصول",perIncome:"سرانه درآمد",perConsumption:"سرانه مصرف",perDebt:"سرانه بدهی"};
+const MONTHS=["فروردین","اردیبهشت","خرداد","تیر","مرداد","شهریور","مهر","آبان","آذر","دی","بهمن","اسفند"];
+const TREND_KEYS=[
+ {id:"consumption",words:["مصرف","آب مصرفی"]},{id:"income",words:["درآمد خالص","درآمد","فروش"]},
+ {id:"collection",words:["وصول","وصولی","دریافتی"]},{id:"ratio",words:["درصد وصول","نرخ وصول","درصد جذب"]},
+ {id:"water",words:["آب بها","آب‌بها"]},{id:"sewage",words:["فاضلاب بها","فاضلاب‌بها"]},
+ {id:"excess",words:["مازاد ظرفیت"]},{id:"hot",words:["فصل گرم"]},
+ {id:"tax",words:["مالیات"]},{id:"other",words:["سایر درآمد"]}
+];
+function contains(q,words){return words.some(w=>q.includes(normalize(w)));}
+function detectBaseMetric(q){for(const x of BASE_METRICS)if(contains(q,x.words))return x.id;return "";}
+function detectTrendMetric(q){
+ // اولویت درصد وصول بر وصول؛ و درآمد خالص بر درآمد عمومی
+ for(const x of TREND_KEYS)if(contains(q,x.words))return x.id;
+ return "";
+}
+function fmtBase(v,id){const m=META[id]||{},n=m.format?m.format(v):Number(v||0).toLocaleString("fa-IR",{maximumFractionDigits:1}),u=m.unitFor?m.unitFor(v):m.unit||"";return u?n+" "+u:n;}
+function periodText(p){return p?.from&&p?.to?"بازه گزارش: "+p.from+" تا "+p.to:"";}
+async function loadRecord(id){
+ let rec=await getCachedRecord(id);
+ if(!rec){const r=await syncDataset(id);rec=r?.record||await getCachedRecord(id);}
+ if(!rec?.processedData?.rows?.length)throw new Error("داده پردازش‌شدهٔ فایل "+(id==="trend"?"۱۵۰ (روند)":"۱۵۲۰")+" پیدا نشد. ابتدا داشبورد را به‌روزرسانی کنید.");
+ return rec;
+}
+function detectBaseScope(rows,q){
+ const province=(q.includes("استان فارس")||q.includes("کل استان")||q.includes("استان"))&&!q.includes("امور")&&!q.includes("شهر")&&!q.includes("کاربری");
+ if(province)return {rows,label:"استان فارس",level:"province"};
+ const find=k=>[...new Set(rows.map(r=>String(r[k]||"").trim()).filter(Boolean))].sort((a,b)=>b.length-a.length).find(v=>q.includes(normalize(v)))||"";
+ const keys=q.includes("امور")?["area"]:q.includes("شهر")||q.includes("بخش")?["city","area"]:q.includes("کاربری")?["usage"]:["area","city","usage"];
+ for(const k of keys){const v=find(k);if(v)return {rows:rows.filter(r=>r[k]===v),label:v,level:k};}
+ if(keys.length===1)return {rows:[],label:"دامنه نامشخص",level:keys[0]};
+ return {rows,label:"استان فارس",level:"province"};
+}
+function answerBase(q,rec){
+ const rows=rec.processedData.rows,id=detectBaseMetric(q);
+ if(!id)return "شاخص گزارش ۱۵۲۰ مشخص نیست. درباره تعداد مشترک، مصرف، درآمد، وصول، بدهی، درصد وصول، دوره وصول، ریسک بدهی و سرانه‌ها سؤال کنید.";
+ const scope=detectBaseScope(rows,q);if(!scope.rows.length)return "برای دامنه‌ای که در سؤال گفته‌اید رکوردی در گزارش ۱۵۲۰ پیدا نکردم.";
+ window.__REPORT_MONTHS=rec.processedData.period?.months||1;window.__REPORT_DAYS=rec.processedData.period?.days||1;
+ let out="در "+scope.label+"، "+BASE_LABELS[id]+" برابر **"+fmtBase(calc(scope.rows,id),id)+"** است.";
+ const p=periodText(rec.processedData.period);if(p)out+="\n\n"+p+".";
+ return out+"\n\nمنبع: فایل ۱۵۲۰ و موتور شاخص‌های فعلی داشبورد.";
+}
+function detectTrendScope(model,q){
+ const find=(items,field)=>items.slice().sort((a,b)=>b.t.length-a.t.length).find(x=>q.includes(normalize(x.t)));
+ const asksPar=q.includes("امور"),asksCity=q.includes("شهر")||q.includes("بخش"),asksBt=q.includes("کاربری");
+ const par=find(model.pars),city=find(model.cities),bt=find(model.bts);
+ let pars=[],cities=[],bts=[],labels=[];
+ if(asksPar){if(!par)return {error:"نام امور در سؤال مشخص است اما در فایل ۱۵۰ پیدا نشد."};pars=[par.id];labels.push(par.t);}
+ if(asksCity){if(!city)return {error:"نام شهر/بخش در سؤال مشخص است اما در فایل ۱۵۰ پیدا نشد."};cities=[city.id];labels.push(city.t);if(!asksPar)pars=[city.par];}
+ if(asksBt){if(!bt)return {error:"نام کاربری در سؤال مشخص است اما در فایل ۱۵۰ پیدا نشد."};bts=[bt.id];labels.push(bt.t);}
+ if(!labels.length)return {pars,cities,bts,label:"کل استان",level:"province"};
+ return {pars,cities,bts,label:labels.join(" / "),level:asksBt?"bt":asksCity?"city":"par"};
+}
+function detectTime(model,q){
+ let year="",month=0;
+ const y=q.match(/(?:^|\D)(14\d{2})(?:\D|$)/);if(y)year=y[1];
+ const code=q.match(/(?:^|\D)(14\d{2})(0[1-9]|1[0-2])(?:\D|$)/);if(code){year=code[1];month=Number(code[2]);}
+ for(let i=0;i<MONTHS.length;i++)if(q.includes(normalize(MONTHS[i])))month=i+1;
+ if(month&&!year){const last=String(model.months.at(-1)||"");year=last.slice(0,4);}
+ return {year,month};
+}
+function fmtTrend(id,v){
+ if(v==null||!Number.isFinite(v))return "—";
+ const unit=TREND_METRICS[id]?.k;
+ const n=fmtFa(v,unit==="pct"?1:Math.abs(v)>=1e9?2:Math.abs(v)>=1e6?1:0);
+ return id==="ratio"?n+"٪":id==="consumption"?n+" مترمکعب":n+" ریال";
+}
+function answerTrend(q,rec){
+ const model=prepare(rec.processedData),M=model.months.length;
+ const scope=detectTrendScope(model,q);if(scope.error)return scope.error;
+ const filtered=filterRecs(model,{armed:"with",settlement:"all",pars:new Set(scope.pars),cities:new Set(scope.cities),bts:new Set(scope.bts)});
+ if(!filtered.length)return "برای این ترکیب فیلتر در فایل ۱۵۰ داده‌ای پیدا نشد.";
+ const it=sumItems(filtered,M),metric=detectTrendMetric(q)||"consumption",time=detectTime(model,q);
+ const indices=[];for(let i=0;i<M;i++){const c=String(model.months[i]);if((!time.year||c.slice(0,4)===time.year)&&(!time.month||Number(c.slice(4))===time.month))indices.push(i);}
+ if(!indices.length)return "برای سال/ماه درخواستی داده‌ای در فایل ۱۵۰ وجود ندارد.";
+ const title=TREND_METRICS[metric]?.t||metric,first=indices[0],last=indices.at(-1);
+ let value;
+ if(metric==="ratio"){
+   let inc=0,col=0;for(const i of indices){inc+=it.income[i]||0;col+=it.collection[i]||0;}value=inc>0?col/inc*100:0;
+ }else value=indices.reduce((s,i)=>s+(it[metric]?.[i]||0),0);
+ let out="در "+scope.label+"، "+title;
+ if(time.year)out+=" در سال "+time.year;
+ if(time.month)out+="، ماه "+MONTHS[time.month-1];
+ out+=" برابر **"+fmtTrend(metric,value)+"** است.";
+ if(!time.month&&indices.length>1){
+   const lastValue=metric==="ratio"?(it.income[last]>0?it.collection[last]/it.income[last]*100:0):(it[metric]?.[last]||0);
+   out+="\n\nآخرین ماه موجود ("+String(model.months[last]).slice(0,4)+"/"+String(model.months[last]).slice(4)+"): **"+fmtTrend(metric,lastValue)+"**.";
+   if(q.includes("ماهانه")||q.includes("روند ماه")||q.includes("جزئیات ماه")){
+     const monthly=indices.slice(-12).map(i=>{const v=metric==="ratio"?(it.income[i]>0?it.collection[i]/it.income[i]*100:0):(it[metric]?.[i]||0);return String(model.months[i]).slice(0,4)+"/"+String(model.months[i]).slice(4)+": "+fmtTrend(metric,v);});
+     out+="\n\nمقادیر ماهانه (حداکثر ۱۲ ماه آخر):\n"+monthly.join("\n");
+   }
+ }
+ if(PARTS.includes(metric))out+="\n\nاین مقدار از جزء درآمد انتخاب‌شده در فایل ۱۵۰ تجمیع شده است.";
+ if(q.includes("پیش‌بینی")){
+   const forecast=forecastMetric(it,metric==="ratio"?"income":metric,model,3,{method:"auto",a:0,b:last});
+   if(metric==="ratio")out+="\n\nبرای درصد وصول، پیش‌بینی مستقیم این نسخه فعال نیست؛ می‌توان درآمد و وصول پیش‌بینی‌شده را جداگانه بررسی کرد.";
+   else if(forecast?.fc?.length)out+="\n\nپیش‌بینی سه ماه بعد (مدل خودکار موتور روند): "+forecast.fc.map((v,i)=>"ماه "+(i+1)+": "+fmtTrend(metric,v)).join("؛ ")+".";
+ }
+ out+="\n\nبازه فایل: "+model.period.from+" تا "+model.period.to+" · "+M+" ماه داده.\nمنبع: فایل ۱۵۰ پردازش‌شده و موتور محاسباتی اصلی تب روند.";
+ return out;
+}
+function renderAnswer(el,text){
+ const safe=String(text).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/\*\*(.*?)\*\*/g,"<strong>$1</strong>").replace(/\n/g,"<br>");
+ el.innerHTML=safe;
+}
+function speak(text){if(!("speechSynthesis"in window))return;window.speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(String(text).replace(/\*\*/g,""));u.lang="fa-IR";u.rate=.94;window.speechSynthesis.speak(u);}
+function stopListening(button){listening=false;button?.classList.remove("is-listening");if(recognition){try{recognition.stop();}catch{}}}
+function initVoice(input,button,status){
+ const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+ if(!SR){status.textContent="تشخیص گفتار در این مرورگر پشتیبانی نمی‌شود؛ سؤال را تایپ کنید.";button.disabled=true;return;}
+ button.addEventListener("click",()=>{if(listening){stopListening(button);status.textContent="ضبط متوقف شد.";return;}
+ recognition=new SR();recognition.lang="fa-IR";recognition.continuous=false;recognition.interimResults=true;listening=true;button.classList.add("is-listening");status.textContent="در حال شنیدن…";
+ recognition.onresult=e=>{let t="";for(let i=0;i<e.results.length;i++)t+=e.results[i][0].transcript;input.value=t;};
+ recognition.onerror=e=>{status.textContent=e.error==="not-allowed"?"دسترسی میکروفون داده نشد.":"تشخیص صدا انجام نشد؛ سؤال را تایپ کنید.";stopListening(button);};
+ recognition.onend=()=>{listening=false;button.classList.remove("is-listening");if(input.value.trim())status.textContent="متن تشخیص داده‌شده را بررسی و ارسال کنید.";else if(status.textContent==="در حال شنیدن…")status.textContent="صدایی تشخیص داده نشد.";};
+ try{recognition.start();}catch{stopListening(button);status.textContent="شروع میکروفون ممکن نشد.";}
+ });
+}
+export function initSmartAgent(){
+ if(initialized||!isLoggedIn())return;initialized=true;
+ const root=document.createElement("div");root.id="abfaAgentRoot";
+ root.innerHTML=`
+ <button type="button" class="abfa-agent-fab" id="abfaAgentOpen" aria-label="باز کردن دستیار هوشمند" title="دستیار هوشمند"><span aria-hidden="true">✦</span><span class="abfa-agent-fab-label">دستیار</span></button>
+ <section class="abfa-agent-panel" id="abfaAgentPanel" role="dialog" aria-modal="false" aria-labelledby="abfaAgentTitle" hidden>
+ <header class="abfa-agent-head"><div><strong id="abfaAgentTitle">ABFA Smart Agent</strong><small>دستیار تحلیلی آبفا فارس</small></div><button type="button" id="abfaAgentClose" aria-label="بستن">×</button></header>
+ <div class="abfa-agent-note">نسخه قاعده‌محور؛ گزارش ۱۵۲۰ و روند ماهانه فایل ۱۵۰. بدون ارسال داده به سرویس مدل زبانی.</div>
+ <div class="abfa-agent-messages" id="abfaAgentMessages" aria-live="polite"><div class="abfa-agent-message assistant">درباره شاخص‌های جاری یا روند مصرف، درآمد، وصول و درصد وصول سؤال کنید.</div></div>
+ <form class="abfa-agent-form" id="abfaAgentForm"><textarea id="abfaAgentInput" rows="2" maxlength="500" placeholder="مثلاً روند وصول امور مرودشت در سال ۱۴۰۵ چگونه بوده؟" aria-label="متن سؤال"></textarea>
+ <div class="abfa-agent-controls"><button type="button" id="abfaAgentMic" title="پرسش صوتی" aria-label="پرسش صوتی">🎙</button><button type="submit" id="abfaAgentSend">ارسال</button></div></form>
+ <div class="abfa-agent-status" id="abfaAgentStatus">برای پرسش صوتی، اجازه میکروفون را بدهید.</div></section>`;
+ document.body.appendChild(root);
+ const panel=$("#abfaAgentPanel",root),input=$("#abfaAgentInput",root),messages=$("#abfaAgentMessages",root),status=$("#abfaAgentStatus",root),open=$("#abfaAgentOpen",root),close=$("#abfaAgentClose",root);
+ const add=(kind,t)=>{const el=document.createElement("div");el.className="abfa-agent-message "+kind;el.textContent=t;messages.appendChild(el);messages.scrollTop=messages.scrollHeight;return el;};
+ open.addEventListener("click",()=>{panel.hidden=false;open.hidden=true;input.focus();});
+ close.addEventListener("click",()=>{panel.hidden=true;open.hidden=false;stopListening($("#abfaAgentMic",root));});
+ document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!panel.hidden){panel.hidden=true;open.hidden=false;stopListening($("#abfaAgentMic",root));}});
+ initVoice(input,$("#abfaAgentMic",root),status);
+ $("#abfaAgentForm",root).addEventListener("submit",async e=>{
+  e.preventDefault();const question=input.value.trim();if(!question)return;input.value="";add("user",question);
+  const pending=add("assistant","در حال بررسی داده‌های داشبورد…"),send=$("#abfaAgentSend",root);send.disabled=true;
+  try{
+   const q=normalize(question),trendWords=["روند","ماهانه","ماه‌های","سالانه","پیش‌بینی","فایل ۱۵۰","۱۵۰","تاریخی"];
+   const useTrend=trendWords.some(w=>q.includes(normalize(w)))||/14\\d{2}/.test(q)||MONTHS.some(m=>q.includes(normalize(m)))||contains(q,["فاضلاب بها","آب بها","مازاد ظرفیت","فصل گرم"]);
+   const rec=await loadRecord(useTrend?"trend":"main");
+   const answer=useTrend?answerTrend(q,rec):answerBase(q,rec);
+   renderAnswer(pending,answer);const b=document.createElement("button");b.type="button";b.className="abfa-agent-speak";b.textContent="🔊 شنیدن پاسخ";b.addEventListener("click",()=>speak(answer));pending.appendChild(b);
+   status.textContent="پاسخ بر اساس داده پردازش‌شده آماده شد.";
+  }catch(err){pending.textContent=err.message||"دریافت داده برای پاسخ ممکن نشد.";status.textContent="پاسخ آماده نشد.";}
+  finally{send.disabled=false;}
+ });
+}

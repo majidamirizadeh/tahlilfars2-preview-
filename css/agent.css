@@ -1,0 +1,43 @@
+/* دکمه و پنجرهٔ شناور ABFA Smart Agent — مستقل از چیدمان تب‌ها */
+#abfaAgentRoot{font-family:inherit;direction:rtl}
+.abfa-agent-fab{
+  position:fixed;z-index:1200;left:18px;bottom:calc(82px + env(safe-area-inset-bottom,0px));
+  display:flex;align-items:center;gap:8px;min-height:48px;padding:0 16px;border:0;border-radius:28px;
+  background:var(--accent,#256b57);color:#fff;box-shadow:0 5px 20px rgba(0,0,0,.2);font:inherit;font-weight:700;cursor:pointer
+}
+.abfa-agent-fab>span:first-child{font-size:21px}
+.abfa-agent-fab-label{font-size:13px}
+.abfa-agent-panel{
+  position:fixed;z-index:1201;left:14px;bottom:calc(140px + env(safe-area-inset-bottom,0px));
+  width:min(390px,calc(100vw - 28px));height:min(590px,calc(100dvh - 170px));
+  display:flex;flex-direction:column;overflow:hidden;border:1px solid var(--line-2,#d5d9d7);
+  border-radius:18px;background:var(--panel,#fff);color:var(--ink,#17211e);box-shadow:0 12px 42px rgba(0,0,0,.22)
+}
+.abfa-agent-panel[hidden],.abfa-agent-fab[hidden]{display:none!important}
+.abfa-agent-head{display:flex;align-items:center;justify-content:space-between;padding:13px 15px;background:var(--panel-2,#f4f6f4);border-bottom:1px solid var(--line,#e3e7e4)}
+.abfa-agent-head>div{display:grid;gap:2px}.abfa-agent-head strong{font-size:14px}.abfa-agent-head small{font-size:11px;color:var(--ink-3,#68736e)}
+.abfa-agent-head button{width:32px;height:32px;border:0;border-radius:9px;background:transparent;font-size:25px;line-height:1;cursor:pointer}
+.abfa-agent-note{padding:9px 13px;font-size:11px;line-height:1.8;color:var(--ink-3,#68736e);border-bottom:1px solid var(--line,#e3e7e4)}
+.abfa-agent-messages{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:10px;padding:13px}
+.abfa-agent-message{max-width:94%;padding:10px 12px;border-radius:13px;font-size:13px;line-height:1.9;overflow-wrap:anywhere}
+.abfa-agent-message.assistant{align-self:flex-start;background:var(--panel-2,#f1f4f2)}
+.abfa-agent-message.user{align-self:flex-end;background:var(--accent-soft,#e5f1eb);color:var(--ink,#17211e)}
+.abfa-agent-message strong{font-weight:800}
+.abfa-agent-form{display:flex;align-items:stretch;gap:8px;padding:10px;border-top:1px solid var(--line,#e3e7e4)}
+.abfa-agent-form textarea{flex:1;min-width:0;resize:vertical;max-height:100px;padding:9px 10px;border:1px solid var(--line-2,#d5d9d7);border-radius:11px;background:var(--paper,#fff);font:inherit;font-size:13px;line-height:1.7}
+.abfa-agent-controls{display:flex;flex-direction:column;gap:6px}
+.abfa-agent-controls button{min-width:43px;min-height:39px;border:0;border-radius:10px;background:var(--accent,#256b57);color:#fff;font:inherit;font-size:12px;font-weight:700;cursor:pointer}
+.abfa-agent-controls #abfaAgentMic{background:var(--panel-2,#edf1ee);color:var(--ink,#17211e);font-size:19px}
+.abfa-agent-controls #abfaAgentMic.is-listening{background:#b42318;color:#fff;animation:abfaPulse 1s infinite}
+.abfa-agent-controls button:disabled{opacity:.5;cursor:default}
+.abfa-agent-status{min-height:26px;padding:3px 12px 8px;font-size:10px;color:var(--ink-3,#68736e)}
+.abfa-agent-speak{display:block;margin-top:8px;padding:5px 9px;border:1px solid var(--line-2,#d5d9d7);border-radius:8px;background:var(--panel,#fff);font:inherit;font-size:11px;cursor:pointer}
+@keyframes abfaPulse{50%{opacity:.55}}
+@media(min-width:1024px){
+  .abfa-agent-fab{bottom:24px}
+  .abfa-agent-panel{bottom:82px;height:min(650px,calc(100dvh - 110px))}
+}
+@media(max-width:420px){
+  .abfa-agent-fab{left:12px;bottom:calc(76px + env(safe-area-inset-bottom,0px));min-height:45px;padding:0 13px}
+  .abfa-agent-panel{left:8px;bottom:calc(132px + env(safe-area-inset-bottom,0px));width:calc(100vw - 16px);height:min(68dvh,560px)}
+}
