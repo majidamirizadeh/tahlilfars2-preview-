@@ -35,8 +35,9 @@ const TREND_KEYS=[
 function contains(q,words){return words.some(w=>q.includes(normalize(w)));}
 function detectBaseMetric(q){for(const x of BASE_METRICS)if(contains(q,x.words))return x.id;return "";}
 function detectTrendMetric(q){
- // اولویت درصد وصول بر وصول؛ و درآمد خالص بر درآمد عمومی
- for(const x of TREND_KEYS)if(contains(q,x.words))return x.id;
+ // درصد وصول باید پیش از «وصول» و درآمد خالص پیش از «درآمد» شناسایی شود.
+ const priority=["ratio","income","collection","consumption","water","sewage","excess","hot","tax","other"];
+ for(const id of priority){const x=TREND_KEYS.find(k=>k.id===id);if(x&&contains(q,x.words))return id;}
  return "";
 }
 function fmtBase(v,id){const m=META[id]||{},n=m.format?m.format(v):Number(v||0).toLocaleString("fa-IR",{maximumFractionDigits:1}),u=m.unitFor?m.unitFor(v):m.unit||"";return u?n+" "+u:n;}
@@ -48,13 +49,22 @@ async function loadRecord(id){
  return rec;
 }
 function detectBaseScope(rows,q){
- const province=(q.includes("استان فارس")||q.includes("کل استان")||q.includes("استان"))&&!q.includes("امور")&&!q.includes("شهر")&&!q.includes("کاربری");
- if(province)return {rows,label:"استان فارس",level:"province"};
+ const asksPar=q.includes("امور"),asksUsage=q.includes("کاربری");
+ const asksRural=contains(q,["روستا","روستاها","روستایی","روستاییان"]);
+ const asksUrban=contains(q,["شهرها","شهرهای","شهری"])&&!q.includes("بخش");
  const find=k=>[...new Set(rows.map(r=>String(r[k]||"").trim()).filter(Boolean))].sort((a,b)=>b.length-a.length).find(v=>q.includes(normalize(v)))||"";
- const keys=q.includes("امور")?["area"]:q.includes("شهر")||q.includes("بخش")?["city","area"]:q.includes("کاربری")?["usage"]:["area","city","usage"];
- for(const k of keys){const v=find(k);if(v)return {rows:rows.filter(r=>r[k]===v),label:v,level:k};}
- if(keys.length===1)return {rows:[],label:"دامنه نامشخص",level:keys[0]};
- return {rows,label:"استان فارس",level:"province"};
+ // «شهرها/روستاها» به معنی نوع سکونت است؛ نام شهر یا امور به‌صورت فیلتر مستقل اعمال می‌شود.
+ const province=(q.includes("استان فارس")||q.includes("کل استان")||q==="استان")&&!asksPar&&!q.includes("شهر")&&!asksUsage&&!asksRural;
+ if(province)return {rows,label:"استان فارس",level:"province"};
+ let filtered=rows,label="استان فارس",level="province";
+ if(asksPar){const v=find("area");if(!v)return {rows:[],label:"امور نامشخص",level:"area"};filtered=filtered.filter(r=>r.area===v);label=v;level="area";}
+ if(asksRural||asksUrban){const type=asksRural?"روستا":"شهر";filtered=filtered.filter(r=>r.settlementType===type);label=(label==="استان فارس"?"":label+" / ")+(asksRural?"روستاها":"شهرها");level="settlement";}
+ else if(q.includes("شهر")||q.includes("بخش")){const v=find("city");if(v){filtered=filtered.filter(r=>r.city===v);label=(label==="استان فارس"?"":label+" / ")+v;level="city";}}
+ if(asksUsage){const v=find("usage");if(!v)return {rows:[],label:"کاربری مشخص نشده",level:"usage"};filtered=filtered.filter(r=>r.usage===v);label=(label==="استان فارس"?"":label+" / ")+v;level="usage";}
+ if(!asksPar&&!asksUsage&&!asksRural&&!asksUrban&&!(q.includes("شهر")||q.includes("بخش"))){
+   return {rows,label:"استان فارس",level:"province"};
+ }
+ return {rows:filtered,label:label||"استان فارس",level};
 }
 function answerBase(q,rec){
  const rows=rec.processedData.rows,id=detectBaseMetric(q);
@@ -66,15 +76,21 @@ function answerBase(q,rec){
  return out+"\n\nمنبع: فایل ۱۵۲۰ و موتور شاخص‌های فعلی داشبورد.";
 }
 function detectTrendScope(model,q){
- const find=(items,field)=>items.slice().sort((a,b)=>b.t.length-a.t.length).find(x=>q.includes(normalize(x.t)));
- const asksPar=q.includes("امور"),asksCity=q.includes("شهر")||q.includes("بخش"),asksBt=q.includes("کاربری");
+ const find=items=>items.slice().sort((a,b)=>b.t.length-a.t.length).find(x=>q.includes(normalize(x.t)));
+ const asksPar=q.includes("امور"),asksCityWord=q.includes("شهر")||q.includes("بخش"),asksBt=q.includes("کاربری");
+ const asksRural=contains(q,["روستا","روستاها","روستایی","روستاییان"]);
+ const asksUrban=contains(q,["شهرها","شهرهای","شهری"])&&!q.includes("بخش");
  const par=find(model.pars),city=find(model.cities),bt=find(model.bts);
- let pars=[],cities=[],bts=[],labels=[];
+ let pars=[],cities=[],bts=[],labels=[],settlement="all";
  if(asksPar){if(!par)return {error:"نام امور در سؤال مشخص است اما در فایل ۱۵۰ پیدا نشد."};pars=[par.id];labels.push(par.t);}
- if(asksCity){if(!city)return {error:"نام شهر/بخش در سؤال مشخص است اما در فایل ۱۵۰ پیدا نشد."};cities=[city.id];labels.push(city.t);if(!asksPar)pars=[city.par];}
+ // شهر/بخش نام‌دار با کد شهر فیلتر می‌شود؛ «شهرها» و «روستاها» به‌صورت نوع سکونت فیلتر می‌شوند.
+ if(asksCityWord&&city){cities=[city.id];labels.push(city.t);if(!asksPar)pars=[city.par];}
+ else if(asksRural){settlement="rural";labels.push("روستاها");}
+ else if(asksUrban||asksCityWord){settlement="urban";labels.push("شهرها");}
  if(asksBt){if(!bt)return {error:"نام کاربری در سؤال مشخص است اما در فایل ۱۵۰ پیدا نشد."};bts=[bt.id];labels.push(bt.t);}
- if(!labels.length)return {pars,cities,bts,label:"کل استان",level:"province"};
- return {pars,cities,bts,label:labels.join(" / "),level:asksBt?"bt":asksCity?"city":"par"};
+ if(city?.rural&&cities.length)settlement="rural";
+ if(!labels.length)return {pars,cities,bts,settlement,label:"کل استان",level:"province"};
+ return {pars,cities,bts,settlement,label:labels.join(" / "),level:asksBt?"bt":cities.length?"city":settlement!=="all"?"settlement":"par"};
 }
 function detectTime(model,q){
  let year="",month=0;
@@ -165,7 +181,9 @@ export function initSmartAgent(){
   const pending=add("assistant","در حال بررسی داده‌های داشبورد…"),send=$("#abfaAgentSend",root);send.disabled=true;
   try{
    const q=normalize(question),trendWords=["روند","ماهانه","ماه‌های","سالانه","پیش‌بینی","فایل ۱۵۰","۱۵۰","تاریخی"];
-   const useTrend=trendWords.some(w=>q.includes(normalize(w)))||/14\\d{2}/.test(q)||MONTHS.some(m=>q.includes(normalize(m)))||contains(q,["فاضلاب بها","آب بها","مازاد ظرفیت","فصل گرم"]);
+   // سال شمسی باید با یک رقم چهاررقمی ۱۴۰۰ تا ۱۴۹۹ (پس از نرمال‌سازی) تشخیص داده شود.
+   const hasYear=/(?:^|\\D)14\\d{2}(?:\\D|$)/.test(q);
+   const useTrend=trendWords.some(w=>q.includes(normalize(w)))||hasYear||MONTHS.some(m=>q.includes(normalize(m)))||contains(q,["فاضلاب بها","آب بها","مازاد ظرفیت","فصل گرم"]);
    const rec=await loadRecord(useTrend?"trend":"main");
    const answer=useTrend?answerTrend(q,rec):answerBase(q,rec);
    renderAnswer(pending,answer);const b=document.createElement("button");b.type="button";b.className="abfa-agent-speak";b.textContent="🔊 شنیدن پاسخ";b.addEventListener("click",()=>speak(answer));pending.appendChild(b);
