@@ -60,7 +60,8 @@ function detectBaseScope(rows,q){
  let filtered=rows,label="استان فارس",level="province";
  if(asksPar){const v=find("area");if(!v)return {rows:[],label:"امور نامشخص",level:"area"};filtered=filtered.filter(r=>r.area===v);label=v;level="area";}
  if(asksRural||asksUrban){const type=asksRural?"روستا":"شهر";filtered=filtered.filter(r=>r.settlementType===type);label=(label==="استان فارس"?"":label+" / ")+(asksRural?"روستاها":"شهرها");level="settlement";}
- else if(q.includes("شهر")||q.includes("بخش")){if(cityName){filtered=filtered.filter(r=>r.city===cityName);label=(label==="استان فارس"?"":label+" / ")+cityName;level="city";}else if(!asksUrban)return {rows:[],label:"شهر مشخص نشده",level:"city"};}
+ // فیلتر نام شهر/بخش مستقل از نوع سکونت اعمال می‌شود تا فیلترهای ترکیبی از بین نروند.
+ if(q.includes("شهر")||q.includes("بخش")){if(cityName){filtered=filtered.filter(r=>r.city===cityName);label=(label==="استان فارس"?"":label+" / ")+cityName;level="city";}else if(!asksUrban&&!asksRural)return {rows:[],label:"شهر مشخص نشده",level:"city"};}
  if(asksUsage){const v=find("usage");if(!v)return {rows:[],label:"کاربری مشخص نشده",level:"usage"};filtered=filtered.filter(r=>r.usage===v);label=(label==="استان فارس"?"":label+" / ")+v;level="usage";}
  if(!asksPar&&!asksUsage&&!asksRural&&!asksUrban&&!(q.includes("شهر")||q.includes("بخش"))){
    return {rows,label:"استان فارس",level:"province"};
