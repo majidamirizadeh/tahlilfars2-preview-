@@ -45,10 +45,16 @@ export function getAccess() {
   const u = getUser();
   const a = u?.access || {};
   const menus = a.menus || {};
+  // مدیر اصلی مستقل از کش قدیمی مرورگر، همیشه مجاز به استفاده از دستیار است.
+  const mainAdmin = !!u && String(u.username) === "00";
+  const isAdminRole = !!u && u.role === "admin";
+  const agent = mainAdmin ? true : (typeof a.agent === "boolean" ? a.agent : isAdminRole);
+  const rawLimit = a.dailyLimit;
+  const dailyLimit = mainAdmin ? 300 : (rawLimit == null || rawLimit === "" ? (isAdminRole ? 300 : 0) : (Number.isFinite(Number(rawLimit)) ? Number(rawLimit) : 0));
   return {
     menus: {home:menus.home!==false, analysis:menus.analysis!==false, trend:menus.trend!==false, report:menus.report!==false},
-    agent: typeof a.agent === "boolean" ? a.agent : !!(u && u.role === "admin"),
-    dailyLimit: Number.isFinite(Number(a.dailyLimit)) ? Number(a.dailyLimit) : (u?.role === "admin" ? 300 : 0)
+    agent,
+    dailyLimit
   };
 }
 export function canUseAgent() {
