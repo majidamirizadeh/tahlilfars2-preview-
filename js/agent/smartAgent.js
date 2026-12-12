@@ -51,15 +51,16 @@ async function loadRecord(id){
 function detectBaseScope(rows,q){
  const asksPar=q.includes("امور"),asksUsage=q.includes("کاربری");
  const asksRural=contains(q,["روستا","روستاها","روستایی","روستاییان"]);
- const asksUrban=contains(q,["شهرها","شهرهای","شهری"])&&!q.includes("بخش");
  const find=k=>[...new Set(rows.map(r=>String(r[k]||"").trim()).filter(Boolean))].sort((a,b)=>b.length-a.length).find(v=>q.includes(normalize(v)))||"";
+ const cityName=find("city");
+ const asksUrban=(contains(q,["شهرها","شهرهای","شهری"])||q.includes("شهر")&&!cityName)&&!q.includes("بخش");
  // «شهرها/روستاها» به معنی نوع سکونت است؛ نام شهر یا امور به‌صورت فیلتر مستقل اعمال می‌شود.
  const province=(q.includes("استان فارس")||q.includes("کل استان")||q==="استان")&&!asksPar&&!q.includes("شهر")&&!asksUsage&&!asksRural;
  if(province)return {rows,label:"استان فارس",level:"province"};
  let filtered=rows,label="استان فارس",level="province";
  if(asksPar){const v=find("area");if(!v)return {rows:[],label:"امور نامشخص",level:"area"};filtered=filtered.filter(r=>r.area===v);label=v;level="area";}
  if(asksRural||asksUrban){const type=asksRural?"روستا":"شهر";filtered=filtered.filter(r=>r.settlementType===type);label=(label==="استان فارس"?"":label+" / ")+(asksRural?"روستاها":"شهرها");level="settlement";}
- else if(q.includes("شهر")||q.includes("بخش")){const v=find("city");if(v){filtered=filtered.filter(r=>r.city===v);label=(label==="استان فارس"?"":label+" / ")+v;level="city";}}
+ else if(q.includes("شهر")||q.includes("بخش")){if(cityName){filtered=filtered.filter(r=>r.city===cityName);label=(label==="استان فارس"?"":label+" / ")+cityName;level="city";}else if(!asksUrban)return {rows:[],label:"شهر مشخص نشده",level:"city"};}
  if(asksUsage){const v=find("usage");if(!v)return {rows:[],label:"کاربری مشخص نشده",level:"usage"};filtered=filtered.filter(r=>r.usage===v);label=(label==="استان فارس"?"":label+" / ")+v;level="usage";}
  if(!asksPar&&!asksUsage&&!asksRural&&!asksUrban&&!(q.includes("شهر")||q.includes("بخش"))){
    return {rows,label:"استان فارس",level:"province"};
@@ -85,8 +86,8 @@ function detectTrendScope(model,q){
  if(asksPar){if(!par)return {error:"نام امور در سؤال مشخص است اما در فایل ۱۵۰ پیدا نشد."};pars=[par.id];labels.push(par.t);}
  // شهر/بخش نام‌دار با کد شهر فیلتر می‌شود؛ «شهرها» و «روستاها» به‌صورت نوع سکونت فیلتر می‌شوند.
  if(asksCityWord&&city){cities=[city.id];labels.push(city.t);if(!asksPar)pars=[city.par];}
- else if(asksRural){settlement="rural";labels.push("روستاها");}
- else if(asksUrban||asksCityWord){settlement="urban";labels.push("شهرها");}
+ if(asksRural){settlement="rural";if(!labels.includes("روستاها"))labels.push("روستاها");}
+ else if(asksUrban||asksCityWord&&!city){settlement="urban";if(!labels.includes("شهرها"))labels.push("شهرها");}
  if(asksBt){if(!bt)return {error:"نام کاربری در سؤال مشخص است اما در فایل ۱۵۰ پیدا نشد."};bts=[bt.id];labels.push(bt.t);}
  if(city?.rural&&cities.length)settlement="rural";
  if(!labels.length)return {pars,cities,bts,settlement,label:"کل استان",level:"province"};
@@ -182,7 +183,7 @@ export function initSmartAgent(){
   try{
    const q=normalize(question),trendWords=["روند","ماهانه","ماه‌های","سالانه","پیش‌بینی","فایل ۱۵۰","۱۵۰","تاریخی"];
    // سال شمسی باید با یک رقم چهاررقمی ۱۴۰۰ تا ۱۴۹۹ (پس از نرمال‌سازی) تشخیص داده شود.
-   const hasYear=/(?:^|\\D)14\\d{2}(?:\\D|$)/.test(q);
+   const hasYear=/(?:^|\D)14\d{2}(?:\D|$)/.test(q);
    const useTrend=trendWords.some(w=>q.includes(normalize(w)))||hasYear||MONTHS.some(m=>q.includes(normalize(m)))||contains(q,["فاضلاب بها","آب بها","مازاد ظرفیت","فصل گرم"]);
    const rec=await loadRecord(useTrend?"trend":"main");
    const answer=useTrend?answerTrend(q,rec):answerBase(q,rec);
