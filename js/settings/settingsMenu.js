@@ -1,7 +1,7 @@
 /* منوی همبرگری تنظیمات — به‌صورت خودکار از رجیستری settings.js ساخته می‌شود.
    هر تنظیم/هشدار/شاخص جدیدی که با registerSetting / registerThreshold / registerAlertRule ثبت شود، خودش اینجا ظاهر می‌شود. */
 import {schema, get, set, reset, resetAll, isModified, modifiedCount, onChange} from "./settings.js";
-import {isAdmin, getUser, listUsers, createUser, changePassword, deleteUser} from "../auth/auth.js";
+import {isAdmin, isMainAdmin, getUser, listUsers, createUser, changePassword, deleteUser, updateUserAccess, getAgentStats} from "../auth/auth.js";
 
 const esc = s => String(s??"").replace(/[&<>"']/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#039;"}[m]));
 const faN = n => Number(n).toLocaleString("fa-IR");
@@ -40,6 +40,7 @@ export function initSettingsMenu({button, getOptions=()=>[], beforeOpen=null}){
         <p class="adm-message" data-adm-message role="status" aria-live="polite"></p>
         <div class="adm-list-head"><b>کاربران ثبت‌شده</b><button type="button" class="adm-refresh" data-adm-refresh>به‌روزرسانی فهرست</button></div>
         <div class="adm-users" data-adm-users><p class="st-note">در حال دریافت فهرست کاربران…</p></div>
+        ${isMainAdmin() ? '<div class="adm-list-head"><b>آمار مصرف دستیار امروز</b><button type="button" class="adm-refresh" data-agent-stats-refresh>به‌روزرسانی آمار</button></div><div class="adm-agent-stats" data-agent-stats><p class="st-note">در حال دریافت آمار…</p></div>' : ''}
       </div>
     </details>`;
   }
@@ -96,6 +97,7 @@ export function initSettingsMenu({button, getOptions=()=>[], beforeOpen=null}){
     keepOpen.forEach(id=>root.querySelector(`[data-st-group="${id}"]`)?.setAttribute("open",""));
     paint();
     if(isAdmin()) loadAdminUsers();
+    if(isMainAdmin()) loadAgentStats();
     root.classList.add("open"); open = true; button.setAttribute("aria-expanded","true");
     document.body.classList.add("settings-open");
   }
@@ -116,16 +118,25 @@ export function initSettingsMenu({button, getOptions=()=>[], beforeOpen=null}){
       target.innerHTML='<p class="st-note">کاربری ثبت نشده است.</p>';
       return;
     }
-    target.innerHTML=`<div class="adm-user-list">${users.map(u=>{
-      const self=u.username===me;
+    const rows=users.map(u=>{
       const role=u.role==="admin"?"مدیر":"کاربر";
       const created=u.created?new Date(u.created).toLocaleDateString("fa-IR"):"—";
-      const protectedUser=u.username==="00"||self;
-      return `<div class="adm-user-row">
-        <div class="adm-user-info"><b dir="auto">${esc(u.username)}</b><span>${role} · ${u.active?"فعال":"غیرفعال"} · ${created}</span></div>
-        ${protectedUser?'<span class="adm-protected">حساب جاری</span>':`<div class="adm-actions"><button type="button" class="adm-resetpass" data-adm-pass="${esc(u.username)}">تغییر رمز</button><button type="button" class="adm-delete" data-adm-delete="${esc(u.username)}">حذف</button></div>`}
-      </div>`;
-    }).join("")}</div>`;
+      const protectedUser=u.username==="00";
+      const a=u.access||{menus:{home:true,analysis:true,trend:true,report:true},agent:u.role==="admin",dailyLimit:u.role==="admin"?300:0};
+      const labels={home:"دفتر درآمد",analysis:"تحلیل",trend:"روند",report:"پرینت"};
+      let editor="";
+      if(isMainAdmin()&&!protectedUser){
+        const checks=Object.keys(labels).map(k=>'<label><input type="checkbox" data-access-menu="'+k+'" '+(a.menus?.[k]!==false?"checked":"")+'> '+labels[k]+'</label>').join("");
+        editor='<div class="adm-access" data-access-user="'+esc(u.username)+'"><b>دسترسی منوها</b><div class="adm-access-menus">'+checks+'</div>'+
+          '<label class="adm-agent-toggle"><input type="checkbox" data-access-agent '+(a.agent?"checked":"")+'> دسترسی به دستیار</label>'+
+          '<label class="adm-limit-label">سقف سؤال روزانه <input type="number" min="0" max="300" step="1" dir="ltr" data-access-limit value="'+(Number(a.dailyLimit)||0)+'"></label>'+
+          '<button type="button" class="adm-access-save" data-access-save="'+esc(u.username)+'">ذخیره دسترسی‌ها</button></div>';
+      }
+      const actions=protectedUser?'<span class="adm-protected">مدیر اصلی · محافظت‌شده</span>':
+        '<div class="adm-actions"><button type="button" class="adm-resetpass" data-adm-pass="'+esc(u.username)+'">تغییر رمز</button><button type="button" class="adm-delete" data-adm-delete="'+esc(u.username)+'">حذف</button></div>';
+      return '<div class="adm-user-row adm-user-card"><div class="adm-user-info"><b dir="auto">'+esc(u.username)+'</b><span>'+role+' · '+(u.active?"فعال":"غیرفعال")+' · '+created+'</span></div>'+actions+editor+'</div>';
+    }).join("");
+    target.innerHTML='<div class="adm-user-list">'+rows+'</div>';
   }
   async function loadAdminUsers(){
     const target=root?.querySelector("[data-adm-users]");
@@ -138,6 +149,17 @@ export function initSettingsMenu({button, getOptions=()=>[], beforeOpen=null}){
       target.innerHTML='<p class="adm-error">دریافت فهرست کاربران ناموفق بود.</p>';
       adminMessage(err.message||"خطا در دریافت کاربران","err");
     }
+  }
+  async function loadAgentStats(){
+    const target=root?.querySelector("[data-agent-stats]");
+    if(!target||!isMainAdmin()) return;
+    target.innerHTML='<p class="st-note">در حال دریافت آمار…</p>';
+    try{
+      const data=await getAgentStats(), users=data.users||[];
+      if(!users.length){target.innerHTML='<p class="st-note">هنوز مصرفی ثبت نشده است.</p>';return;}
+      const rows=users.map(u=>'<tr><td>'+esc(u.username)+'</td><td>'+faN(u.requests)+'</td><td>'+faN(u.promptTokens)+'</td><td>'+faN(u.completionTokens)+'</td><td>'+faN(u.totalTokens)+'</td></tr>').join("");
+      target.innerHTML='<div class="adm-stats-wrap"><table class="adm-stats"><thead><tr><th>کاربر</th><th>سؤال</th><th>ورودی</th><th>خروجی</th><th>مجموع توکن</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
+    }catch(err){target.innerHTML='<p class="adm-error">دریافت آمار توکن ناموفق بود.</p>';}
   }
 
   function bind(){
@@ -179,6 +201,24 @@ export function initSettingsMenu({button, getOptions=()=>[], beforeOpen=null}){
         }finally{ pass.disabled=false; }
         return;
       }
+      const accessSave=e.target.closest("[data-access-save]");
+      if(accessSave){
+        if(!isMainAdmin()) return;
+        const username=accessSave.dataset.accessSave, card=accessSave.closest("[data-access-user]");
+        if(!username||!card) return;
+        const menus={};
+        card.querySelectorAll("[data-access-menu]").forEach(inp=>menus[inp.dataset.accessMenu]=!!inp.checked);
+        const agent=!!card.querySelector("[data-access-agent]")?.checked;
+        const dailyLimit=Math.max(0,Math.min(300,Math.trunc(Number(card.querySelector("[data-access-limit]")?.value)||0)));
+        accessSave.disabled=true;
+        try{
+          await updateUserAccess(username,{menus,agent,dailyLimit});
+          adminMessage("دسترسی‌های «"+username+"» ذخیره شد.","ok");
+          await loadAdminUsers();
+        }catch(err){adminMessage(err.message||"ذخیره دسترسی انجام نشد.","err");}
+        finally{accessSave.disabled=false;}
+        return;
+      }
       const del=e.target.closest("[data-adm-delete]");
       if(del){
         const username=del.dataset.admDelete;
@@ -197,6 +237,7 @@ export function initSettingsMenu({button, getOptions=()=>[], beforeOpen=null}){
         return;
       }
       if(e.target.closest("[data-adm-refresh]")){ loadAdminUsers(); return; }
+      if(e.target.closest("[data-agent-stats-refresh]")){ loadAgentStats(); return; }
     });
     root.addEventListener("click", e=>{
       /* جلوگیری از بسته/باز شدن تصادفی details وقتی روی کنترل کلیک می‌شود */
