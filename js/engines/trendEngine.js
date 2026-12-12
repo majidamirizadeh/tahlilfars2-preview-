@@ -159,8 +159,9 @@ export function scenarioInfo(){
   const tp = S("trend.tariffPct")/100, xp = S("trend.taxPct")/100; if(!tp && !xp) return null;
   return {tp, xp, tf:ym(S("trend.tariffYear"), S("trend.tariffMonth")), xf:ym(S("trend.taxYear"), S("trend.taxMonth"))};
 }
-function scenarioFactors(it, id, refIdx, codes){
-  const sc = scenarioInfo(); if(!sc) return null;
+function scenarioFactors(it, id, refIdx, codes, override){
+  // سناریوی صریح سؤال دستیار، در صورت وجود، بر تنظیم عمومی پیش‌بینی اولویت دارد.
+  const sc = override === undefined ? scenarioInfo() : override; if(!sc) return null;
   const ft = c => sc.tp && c >= sc.tf ? 1 + sc.tp : 1, fx = c => sc.xp && c >= sc.xf ? 1 + sc.xp : 1;
   if(PARTS.includes(id)) return codes.map(c => id === "tax" ? ft(c)*fx(c) : ft(c));
   if(id !== "income" && id !== "collection") return null;
@@ -224,7 +225,7 @@ export function forecastMetric(it, id, model, h, o = {}){
   if(cut){ r.fc = r.fc.slice(cut); r.lo = r.lo.slice(cut); r.hi = r.hi.slice(cut); r.note = ((r.note ? r.note + " " : "") + `ماه آخر (${mName(model.months[M-1])}) ناقص بود و در برازش نیامد.`).trim(); }
   const n = r.fc.length, lastFc = r.fc[n-1] || 0, uncert = n ? (r.hi[n-1] - r.lo[n-1])/2/Math.max(Math.abs(lastFc), 1e-9) : 0;
   const out = {...r, origin:tr1 + cut, refIdx:tr1, ref:y[y.length-1] ?? 0, partialCut:!!cut, uncert, uncertHigh:uncert*100 > S("trend.uncertainHigh"), trainFrom:tr0, trainTo:tr1};
-  const fcodes = Array.from({length:out.fc.length}, (_, i) => addMonths(model.months[out.origin], i + 1)), fac = scenarioFactors(it, id, out.refIdx, fcodes);
+  const fcodes = Array.from({length:out.fc.length}, (_, i) => addMonths(model.months[out.origin], i + 1)), fac = scenarioFactors(it, id, out.refIdx, fcodes, o.scenarioOverride);
   if(fac && fac.some(f => f !== 1)){ out.fc = out.fc.map((v, i) => v*fac[i]); out.lo = out.lo.map((v, i) => v*fac[i]); out.hi = out.hi.map((v, i) => v*fac[i]); out.scen = fac; }
   if(forecastMemo.size > 3000) forecastMemo.clear();
   forecastMemo.set(fk, out); return out;
