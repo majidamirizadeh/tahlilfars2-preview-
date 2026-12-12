@@ -1,6 +1,6 @@
 /* دستیار تحلیلی آبفا: فهم سؤال با Groq؛ محاسبات فقط در موتورهای داخلی ۱۵۲۰ و ۱۵۰ انجام می‌شود. */
 import {getCachedRecord, syncDataset} from "../data/dataLoader.js";
-import {isAdmin, parseAgentQuestion} from "../auth/auth.js";
+import {canUseAgent, parseAgentQuestion} from "../auth/auth.js";
 import {META, calc} from "../engines/metrics.js";
 import {prepare, filterRecs, sumItems, over, MAIN, METRICS as TREND_METRICS, PARTS, fmtFa, forecastMetric} from "../engines/trendEngine.js";
 
@@ -176,7 +176,7 @@ function initVoice(input,button,status){
  });
 }
 export function initSmartAgent(){
- if(initialized||!isAdmin())return;initialized=true;
+ if(initialized||!canUseAgent())return;initialized=true;
  const root=document.createElement("div");root.id="abfaAgentRoot";
  root.innerHTML=`
  <button type="button" class="abfa-agent-fab" id="abfaAgentOpen" aria-label="باز کردن دستیار هوشمند" title="دستیار هوشمند"><span aria-hidden="true">✦</span><span class="abfa-agent-fab-label">دستیار</span></button>
