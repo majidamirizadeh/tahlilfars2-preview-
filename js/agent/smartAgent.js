@@ -4,6 +4,7 @@ import {canUseAgent, parseAgentQuestion} from "../auth/auth.js";
 import {META, calc} from "../engines/metrics.js";
 import {prepare, filterRecs, sumItems, over, MAIN, METRICS as TREND_METRICS, PARTS, fmtFa, forecastMetric, yearEnd, addMonths} from "../engines/trendEngine.js";
 import {analyzeAnomalies} from "../engines/anomalyEngine.js";
+import {scopeRows, ARMED_DEFAULT} from "../filters/scopeFilters.js";
 
 let initialized=false, recognition=null, listening=false;
 const $=(s,root=document)=>root.querySelector(s);
@@ -79,7 +80,7 @@ function answerBase(q,rec,intent){
 
 /* تحلیل توصیفی مصرف با موتور رسمی ناهنجاری */
 function answerAnomaly(q,rec){
- const rows=rec.processedData.rows||[],scope=detectBaseScope(rows,q);
+ const rows=scopeRows(rec.processedData.rows||[],{armed:ARMED_DEFAULT,settlement:"all"}),scope=detectBaseScope(rows,q);
  if(!scope.rows.length)return "برای محدوده موردنظر داده‌ای در گزارش ۱۵۲۰ پیدا نشد.";
  const keys=new Set(scope.rows.map(r=>[r.area,r.city,r.usage].join("\u0000")));
  const result=analyzeAnomalies(rows),selected=result.records.filter(r=>keys.has([r.area,r.city,r.usage].join("\u0000")));
@@ -91,7 +92,7 @@ function answerAnomaly(q,rec){
  const cons=rows2.reduce((s,x)=>s+(x.r.consumption||0),0),cust=rows2.reduce((s,x)=>s+(x.r.customers||0),0);
  const out=["تحلیل مصرف "+scope.label+":","رکورد بررسی‌شده: "+fmtFa(rows2.length)+"؛ مشترک: "+fmtFa(cust)+"؛ مصرف: "+fmtFa(cons)+" مترمکعب؛ سرانه کل: "+(cust?fmtFa(cons/cust,2):"—")+" مترمکعب به‌ازای هر مشترک.","هشدارهای آماری در مقایسه با شهرهای همان امور: "+fmtFa(flagged.length)+"؛ رکورد صفرمصرف: "+fmtFa(zero.length)+"."];
  if(flagged.length){out.push("موارد اولویت‌دار:");
-  flagged.slice(0,8).forEach((x,i)=>{const a=x.a;out.push((i+1)+") "+x.r.city+" — "+x.r.usage+": "+(a.alertTypes||[]).map(k=>labels[k]||k).join("، ")+"؛ مشترک "+fmtFa(x.r.customers)+"؛ مصرف "+fmtFa(x.r.consumption)+"؛ سرانه "+(x.r.per==null?"—":fmtFa(x.r.per,2))+"؛ صدک "+(a.percentile==null?"—":fmtFa(a.percentile,1))+"؛ CI "+(a.ci==null?"—":fmtFa(a.ci,2))+"؛ اولویت "+(a.priorityScore==null?"—":fmtFa(a.priorityScore,1))+".");});
+  flagged.slice(0,8).forEach((x,i)=>{const a=x.a,issue=(a.alertTypes||[]).map(k=>labels[k]||k).join("، ")||(x.r.status==="invalid"?"کیفیت داده نامعتبر":x.r.status==="partial"?"داده ناقص":"نیازمند بررسی");out.push((i+1)+") "+x.r.city+" — "+x.r.usage+": "+issue+"؛ مشترک "+fmtFa(x.r.customers)+"؛ مصرف "+fmtFa(x.r.consumption)+"؛ سرانه "+(x.r.per==null?"—":fmtFa(x.r.per,2))+"؛ صدک "+(a.percentile==null?"—":fmtFa(a.percentile,1))+"؛ CI "+(a.ci==null?"—":fmtFa(a.ci,2))+"؛ اولویت "+(a.priorityScore==null?"—":fmtFa(a.priorityScore,1))+".");});
  }else out.push("با آستانه‌های فعلی موتور، هشدار فعالی ثبت نشده است؛ این موضوع نبود قطعی مشکل را ثابت نمی‌کند.");
  if(zero.length)out.push("اقدام پیشنهادی برای صفرمصرف‌ها: بررسی قرائت، کنتور، ثبت اطلاعات و دوره صدور.");
  if(flagged.some(x=>x.a.alertTypes?.includes("veryHighPer")||x.a.alertTypes?.includes("ciVeryHigh")))out.push("برداشت آماری: بخشی از رکوردها سرانه یا تمرکز مصرف بالاتری از جامعه مرجع دارند؛ کاربری، ترکیب مشترکان و صحت قرائت باید بررسی شود.");
