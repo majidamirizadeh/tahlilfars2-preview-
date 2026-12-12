@@ -188,7 +188,8 @@ export function forecastMetric(it, id, model, h, o = {}){
   const M = model.months.length, method = o.method || "auto", a = o.a ?? 0, b = o.b ?? M - 1, full = S("trend.trainFull");
   /* کلید «طرح»: همه‌چیز به‌جز افق، سطح اطمینان و سناریو. کلید «نتیجه»: طرح + افق + اطمینان + آستانهٔ عدم‌قطعیت + سناریو. */
   const pk = fingerprint(it, id, model) + "|" + [id, method, full ? "f" : a + "-" + b, S("trend.components"), S("trend.excludePartial"), modelSig(), S("trend.hotFrom"), S("trend.hotTo")].join("|");
-  const fk = pk + "|" + [h, S("trend.confidence"), S("trend.uncertainHigh"), S("trend.tariffPct"), S("trend.tariffYear"), S("trend.tariffMonth"), S("trend.taxPct"), S("trend.taxYear"), S("trend.taxMonth")].join(",");
+  const scenarioKey = o.scenarioOverride === undefined ? "default" : (o.scenarioOverride ? JSON.stringify(o.scenarioOverride) : "none");
+  const fk = pk + "|" + [h, S("trend.confidence"), S("trend.uncertainHigh"), S("trend.tariffPct"), S("trend.tariffYear"), S("trend.tariffMonth"), S("trend.taxPct"), S("trend.taxYear"), S("trend.taxMonth"), scenarioKey].join(",");
   if(forecastMemo.has(fk)) return forecastMemo.get(fk);
   const tr0 = full ? 0 : a; let tr1 = full ? M - 1 : b, cut = 0;
   const pi = periodInfo(model);
