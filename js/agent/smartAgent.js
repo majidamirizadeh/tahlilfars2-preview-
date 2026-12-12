@@ -88,9 +88,9 @@ function answerAnomaly(q,rec){
  const labels={veryHighPer:"سرانه بسیار بالا",veryLowPer:"سرانه بسیار پایین",zero:"صفرمصرف",highZeroRate:"نرخ بالای صفرمصرف",ciVeryHigh:"تمرکز مصرف بالا",ciVeryLow:"تمرکز مصرف پایین",highVolume:"حجم مصرف بالا",manyCustLowUse:"مشترک زیاد با مصرف کم"};
  const rows2=selected.map(r=>({r,a:r.affairsAnalysis||{}}));
  const flagged=rows2.filter(x=>x.a.alertTypes?.length||x.r.status==="invalid"||x.r.status==="partial").sort((x,y)=>(y.a.priorityScore??-1)-(x.a.priorityScore??-1));
- const zero=rows2.filter(x=>x.r.customers>0&&x.r.consumption===0);
+ const zero=rows2.filter(x=>x.r.customers>0&&(x.a.zeroRate||0)>0);
  const cons=rows2.reduce((s,x)=>s+(x.r.consumption||0),0),cust=rows2.reduce((s,x)=>s+(x.r.customers||0),0);
- const out=["تحلیل مصرف "+scope.label+":","رکورد بررسی‌شده: "+fmtFa(rows2.length)+"؛ مشترک: "+fmtFa(cust)+"؛ مصرف: "+fmtFa(cons)+" مترمکعب؛ سرانه کل: "+(cust?fmtFa(cons/cust,2):"—")+" مترمکعب به‌ازای هر مشترک.","هشدارهای آماری در مقایسه با شهرهای همان امور: "+fmtFa(flagged.length)+"؛ رکورد صفرمصرف: "+fmtFa(zero.length)+"."];
+ const out=["تحلیل مصرف "+scope.label+":","رکورد بررسی‌شده: "+fmtFa(rows2.length)+"؛ مشترک: "+fmtFa(cust)+"؛ مصرف: "+fmtFa(cons)+" مترمکعب؛ سرانه کل: "+(cust?fmtFa(cons/cust,2):"—")+" مترمکعب به‌ازای هر مشترک.","هشدارهای آماری در مقایسه با شهرهای همان امور: "+fmtFa(flagged.length)+"؛ رکورد صفرمصرف یا زیر آستانه: "+fmtFa(zero.length)+"."];
  if(flagged.length){out.push("موارد اولویت‌دار:");
   flagged.slice(0,8).forEach((x,i)=>{const a=x.a,issue=(a.alertTypes||[]).map(k=>labels[k]||k).join("، ")||(x.r.status==="invalid"?"کیفیت داده نامعتبر":x.r.status==="partial"?"داده ناقص":"نیازمند بررسی");out.push((i+1)+") "+x.r.city+" — "+x.r.usage+": "+issue+"؛ مشترک "+fmtFa(x.r.customers)+"؛ مصرف "+fmtFa(x.r.consumption)+"؛ سرانه "+(x.r.per==null?"—":fmtFa(x.r.per,2))+"؛ صدک "+(a.percentile==null?"—":fmtFa(a.percentile,1))+"؛ CI "+(a.ci==null?"—":fmtFa(a.ci,2))+"؛ اولویت "+(a.priorityScore==null?"—":fmtFa(a.priorityScore,1))+".");});
  }else out.push("با آستانه‌های فعلی موتور، هشدار فعالی ثبت نشده است؛ این موضوع نبود قطعی مشکل را ثابت نمی‌کند.");
