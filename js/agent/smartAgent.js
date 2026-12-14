@@ -116,6 +116,8 @@ function answerBase(q,rec,intent){
  const scope=detectBaseScope(rows,q);if(scope.clarification)return scope.clarification;if(!scope.rows.length)return "برای محدوده‌ای که مشخص کردید رکوردی در گزارش ۱۵۲۰ پیدا نکردم؛ نام محدوده را بررسی کنید."
  window.__REPORT_MONTHS=rec.processedData.period?.months||1;window.__REPORT_DAYS=rec.processedData.period?.days||1;
  let out="در "+scope.label+"، "+BASE_LABELS[id]+" برابر **"+fmtBase(calc(scope.rows,id),id)+"** است.";
+ if(contains(q,["مشکل","مشکلات","تحلیل","علت","چرا","ناهنجاری"])&&id!=="consumption")
+   out+="\\n\\nتوجه: این عدد از محاسبهٔ شاخص واقعی به‌دست آمده است؛ اما موتور تشخیص ناهنجاری فعلی فقط برای مصرف طراحی شده و برای این شاخص، علت یا رتبهٔ مشکل را محاسبه نمی‌کند. برای تشخیص دقیق‌تر باید تحلیل مالی مستقل اضافه شود.";
  return out;
 }
 
@@ -157,13 +159,15 @@ function detectTrendScope(model,q){
  const asksPar=q.includes("امور"),asksCityWord=q.includes("شهر")||q.includes("بخش"),asksBt=q.includes("کاربری");
  const asksRural=contains(q,["روستا","روستاها","روستایی","روستاییان"]);
  const asksUrban=contains(q,["شهرها","شهرهای","شهری"])&&!q.includes("بخش");
- const par=find(model.pars),city=find(model.cities),bt=find(model.bts);
+ const par=find(model.pars),cityMatches=model.cities.filter(x=>x.t&&q.includes(normalize(x.t))).sort((a,b)=>normalize(b.t).length-normalize(a.t).length),city=cityMatches[0]||null,bt=find(model.bts);
  let pars=[],cities=[],bts=[],labels=[],settlement="all";
  if(asksPar){if(!par)return {error:"نام امور در سؤال مشخص است اما در فایل ۱۵۰ پیدا نشد."};pars=[par.id];labels.push(par.t);}
- // شهر/بخش نام‌دار با کد شهر فیلتر می‌شود؛ «شهرها» و «روستاها» به‌صورت نوع سکونت فیلتر می‌شوند.
- if(asksCityWord&&city){cities=[city.id];labels.push(city.t);if(!asksPar)pars=[city.par];}
+ // نام شهر حتی بدون واژهٔ «شهر» شناسایی می‌شود؛ شهرهای هم‌نام نیازمند تأیید امور هستند.
+ if(cityMatches.length>1&&cityMatches[0].t===cityMatches[1].t&&!asksPar)return {error:"نام «"+city.t+"» در چند امور تکرار شده است. نام امور مربوط را هم مشخص کنید."};
+ if(city){cities=[city.id];labels.push(city.t);if(!asksPar)pars=[city.par];}
+ else if(asksCityWord&&!asksUrban&&!asksRural)return {error:"نام شهر یا بخش مشخص نشد. نام آن را دقیق‌تر بنویسید."};
  if(asksRural){settlement="rural";if(!labels.includes("روستاها"))labels.push("روستاها");}
- else if(asksUrban||asksCityWord&&!city){settlement="urban";if(!labels.includes("شهرها"))labels.push("شهرها");}
+ else if(asksUrban){settlement="urban";if(!labels.includes("شهرها"))labels.push("شهرها");}
  if(asksBt){if(!bt)return {error:"نام کاربری در سؤال مشخص است اما در فایل ۱۵۰ پیدا نشد."};bts=[bt.id];labels.push(bt.t);}
  if(city?.rural&&cities.length)settlement="rural";
  if(!labels.length)return {pars,cities,bts,settlement,label:"کل استان",level:"province"};
@@ -318,7 +322,8 @@ export function initSmartAgent(){
    const useTrend=!wantsAnomaly&&(intent.dataset==="trend"||wantsForecast);
    if(intent.task==="compare"&&(!intent.comparison_year||!intent.year))throw new Error("سال جاری یا سال مقایسه از سؤال استخراج نشد؛ هر دو سال را مشخص کنید.");
    const rec=await loadRecord(useTrend?"trend":"main");
-   const resolvedIntent={...intent,metric:localMetric||intent.metric};\n   const answer=wantsAnomaly?answerAnomaly(qNorm,rec):(useTrend?answerTrend(normalize(canonical),rec,resolvedIntent):answerBase(normalize(canonical),rec,resolvedIntent));
+   const resolvedIntent={...intent,metric:localMetric||intent.metric};
+   const answer=wantsAnomaly?answerAnomaly(qNorm,rec):(useTrend?answerTrend(normalize(canonical),rec,resolvedIntent):answerBase(normalize(canonical),rec,resolvedIntent));
    renderAnswer(pending.querySelector(".abfa-agent-message-body"),answer);
    const actions=document.createElement("div");actions.className="abfa-agent-message-actions";
    const replyBtn=document.createElement("button");replyBtn.type="button";replyBtn.textContent="پاسخ";replyBtn.addEventListener("click",()=>setReply({question:contextualQuestion,answer,intent,dataset:useTrend?"trend":"main"}));actions.appendChild(replyBtn);
