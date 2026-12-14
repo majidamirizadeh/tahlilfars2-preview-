@@ -242,7 +242,7 @@ function answerProvinceOverview(rec){
  window.__REPORT_DAYS=rec.processedData.period?.days||1;
  const metrics=["customers","consumption","income","collection","debtEnd","idxCollection","idxCycle","perConsumption","perIncome","perCollection","perDebt"];
  const out=["گزارش مدیریتی استان فارس:"];
- for(const id of metrics)out.push(BASE_LABELS[id]||META[id]?.label+": "+fmtBase(calc(rows,id),id));
+ for(const id of metrics)out.push((BASE_LABELS[id]||META[id]?.label||id)+": "+fmtBase(calc(rows,id),id));
  const fin=analyzeFinance(rows,{days:Number(rec.processedData.period?.days)||1,tag:rec.version||""});
  if(fin.errors?.length)out.push("تحلیل مالی تکمیلی به‌دلیل خطای موتور کامل نشد.");
  else{
