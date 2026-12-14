@@ -108,3 +108,20 @@
   position:absolute;top:-4px;right:-4px;width:19px;height:19px;display:grid;place-items:center;
   border:2px solid #fff;border-radius:50%;background:#c62828;color:#fff;font-size:12px;font-weight:800;line-height:1
 }
+
+
+/* نمایش برداشت دستیار و ثبت بازخورد؛ فقط اجزای داخل پنجره دستیار */
+.abfa-agent-intent{
+  margin:0 0 8px;padding:8px 10px;border:1px solid #c8d8d0;border-right:3px solid #087e68;
+  border-radius:9px;background:#f4faf6;color:#285247;font-size:10px;line-height:1.8
+}
+.abfa-agent-intent button{
+  display:block;margin-top:5px;padding:3px 8px;border:1px solid #b7cec3;border-radius:7px;
+  background:#fff;color:#075b49;font:inherit;font-weight:700;cursor:pointer
+}
+.abfa-agent-feedback{display:flex;gap:7px;margin-top:7px;align-self:flex-start}
+.abfa-agent-feedback button{
+  padding:4px 9px;border:1px solid #cbd8d1;border-radius:8px;background:#fff;
+  color:#31584d;font:inherit;font-size:10px;cursor:pointer
+}
+.abfa-agent-feedback button:disabled{opacity:.55;cursor:default}
