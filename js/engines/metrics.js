@@ -46,6 +46,8 @@ export function calc(rows,type){
   if(type==="perIncomeDay")return sum(rows,"income")/days/1e6;
   if(type==="perCollectionDay")return sum(rows,"collection")/days/1e6;
   if(type==="idxCollection"){const s=sum(rows,"income");return s?100*sum(rows,"collection")/s:0}
+  /* دوره وصول مطالبات: متوسط مانده بدهی دوره تقسیم بر درآمد دوره، ضربدر روزهای گزارش؛ محاسبه فقط با داده‌های معتبر ۱۵۲۰. */
+  if(type==="idxCycle"){const s=sum(rows,"income");return s?((sum(rows,"debtStart")+sum(rows,"debtEnd"))/2/s)*days:0}
   if(type==="idxPrice"){const s=sum(rows,"consumption");return s?sum(rows,"income")/s:0}
   /* رشد بدهی usage-aware: جمع جبری مانده‌ها؛ شروع منفی با قدرمطلق مخرج (پیش‌دریافت «آزاد و بنایی» / اصلاحات سایر کاربری‌ها) */
   if(type==="debtGrowth"){
