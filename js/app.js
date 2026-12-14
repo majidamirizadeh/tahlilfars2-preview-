@@ -471,6 +471,11 @@ async function syncData({user=false}={}){
     reportPublish(res.publish);
     const warn=res.warnings?.length?" ⚠ "+res.warnings[0]:"";
     if(res.record) applyRecord(res.record);
+    /* پس از دریافت نسخهٔ واقعاً جدید، پایش خودکار دستیار را در زمان بیکاری مرورگر فعال می‌کنیم. */
+    if(res.status==="updated"&&res.record){
+      window.__ABFA_AGENT_DATA_VERSION=String(res.record.version||res.record.hash||Date.now());
+      window.dispatchEvent(new CustomEvent("abfa:data-updated",{detail:{dataset:"main",version:window.__ABFA_AGENT_DATA_VERSION}}));
+    }
     switch(res.status){
       case "updated":
         if(hadData) toast("داده جدید دریافت و اعمال شد."+warn,"ok",5000); else if(warn) toast(warn.trim(),"warn",7000); break;
