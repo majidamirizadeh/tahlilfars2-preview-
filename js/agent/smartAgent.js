@@ -307,18 +307,20 @@ export function initSmartAgent(){
   try{
    const qNorm=normalize(question);
    const greeting=contains(qNorm,["سلام","درود","وقت بخیر"]);
-   const domainTerms=["آبفا","مصرف","آب","درآمد","فروش","وصول","بدهی","مطالبات","مشترک","سرانه","شاخص","امور","شهر","بخش","کاربری","تعرفه","پیش‌بینی","پیش بینی","روند","دوره وصول","درصد وصول","کنتور","فاضلاب"];
+   const domainTerms=["آبفا","مصرف","درآمد","فروش","وصول","بدهی","مطالبات","مشترک","سرانه","شاخص","امور","شهر","بخش","کاربری","تعرفه","پیش‌بینی","پیش بینی","روند","دوره وصول","درصد وصول","کنتور","فاضلاب"];
    if(greeting&&!contains(qNorm,domainTerms))throw new Error("سلام. درباره آمار، شاخص‌ها، سرانه‌ها، عملکرد امور و شهرها، تحلیل و پیش‌بینی آبفا سؤال کنید.");
    if(!contains(qNorm,domainTerms))throw new Error("این پرسش خارج از حوزه دستیار آبفا است. من فقط درباره آمار، شاخص‌ها، سرانه‌ها، تحلیل و پیش‌بینی اطلاعات آبفا پاسخ می‌دهم.");
    const parsed=await parseAgentQuestion(contextualQuestion),intent=parsed.intent||{};
    const descriptiveQuestion=contains(qNorm,["مشکل","مشکلات","تحلیل","علت","چرا","ناهنجاری","غیرعادی","بررسی کن"])&&!contains(qNorm,["روند","پیش‌بینی","پیش بینی"]);
    const localMetric=detectTrendMetric(qNorm)||detectBaseMetric(qNorm);
+   if(descriptiveQuestion&&!localMetric)throw new Error("برای تحلیل، شاخص موردنظر مشخص نیست. منظورتان مشکلات مصرف، درصد وصول، دوره وصول مطالبات یا بدهی است؟");
    if(intent.metric==="unknown"&&!descriptiveQuestion&&!localMetric)throw new Error("شاخص سؤال مشخص نشد. منظور شما کدام شاخص است؟ برای مثال مصرف، درصد وصول، دوره وصول یا سرانه مصرف.");
+   if(descriptiveQuestion&&contains(qNorm,["وصول"])&&!contains(qNorm,["درصد وصول","دوره وصول","مبلغ وصول","وصولی"]))throw new Error("برای بررسی مشکلات وصول، منظورتان کدام مورد است: درصد وصول، دوره وصول مطالبات یا مبلغ وصول؟");
    const metricWords={customers:"تعداد مشترک",consumption:"مصرف",income:"درآمد",collection:"وصول",ratio:"درصد وصول",idxCollection:"درصد وصول",idxCycle:"دوره وصول مطالبات",debtRisk:"شاخص ریسک بدهی",debtGrowth:"درصد رشد بدهی",idxPrice:"قیمت هر مترمکعب",perCollection:"سرانه وصول",perIncome:"سرانه درآمد",perConsumption:"سرانه مصرف",perDebt:"سرانه بدهی",debtStart:"بدهی ابتدای دوره",debtEnd:"مانده بدهی",water:"آب بها",sewage:"فاضلاب بها",excess:"مازاد ظرفیت",hot:"فصل گرم",tax:"مالیات",other:"سایر درآمد"};
    const monthNames=["","فروردین","اردیبهشت","خرداد","تیر","مرداد","شهریور","مهر","آبان","آذر","دی","بهمن","اسفند"];
    const canonical=[metricWords[localMetric]||metricWords[intent.metric]||"",question,intent.office?("امور "+String(intent.office).replace(/^امور\\s*/,"")):"",intent.city?("شهر "+intent.city):"",intent.usage?("کاربری "+intent.usage):"",intent.settlement==="rural"?"روستاها":intent.settlement==="urban"?"شهرها":"",intent.year?String(intent.year):"",intent.month?monthNames[Number(intent.month)]:"",intent.comparison_year?("مقایسه با سال "+intent.comparison_year):"",intent.task==="monthly"?"ماهانه":intent.task==="forecast"?"پیش‌بینی":""].filter(Boolean).join(" ");
    const wantsForecast=contains(normalize(question),["پیش‌بینی","پیش بینی","تا پایان سال","پایان سال"])||intent.task==="forecast";
-   const wantsAnomaly=(contains(qNorm,["مشکلات مصرف","مشکل مصرف","تحلیل مصرف","ناهنجاری مصرف","صفرمصرف","سرانه بالا","تمرکز مصرف"])||(descriptiveQuestion&&localMetric==="consumption"))&&!wantsForecast;
+   const wantsAnomaly=(contains(qNorm,["مشکلات مصرف","مشکل مصرف","تحلیل مصرف","ناهنجاری مصرف","صفرمصرف","سرانه بالا","سرانه مصرف","تمرکز مصرف"])||(descriptiveQuestion&&(localMetric==="consumption"||localMetric==="perConsumption")))&&!wantsForecast;
    const useTrend=!wantsAnomaly&&(intent.dataset==="trend"||wantsForecast);
    if(intent.task==="compare"&&(!intent.comparison_year||!intent.year))throw new Error("سال جاری یا سال مقایسه از سؤال استخراج نشد؛ هر دو سال را مشخص کنید.");
    const rec=await loadRecord(useTrend?"trend":"main");
