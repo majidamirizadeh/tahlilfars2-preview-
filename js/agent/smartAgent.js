@@ -453,10 +453,19 @@ export function initSmartAgent(){
   try{
    const qNorm=normalize(question);
    const greeting=contains(qNorm,["سلام","درود","وقت بخیر"]);
-   const domainTerms=["آبفا","مصرف","درآمد","فروش","وصول","بدهی","مطالبات","مشترک","سرانه","شاخص","امور","شهر","بخش","کاربری","تعرفه","پیش‌بینی","پیش بینی","روند","دوره وصول","درصد وصول","کنتور","فاضلاب"];
+   const domainTerms=["آبفا","آب","مصرف","درآمد","فروش","وصول","بدهی","مطالبات","مشترک","سرانه","شاخص","امور","شهر","بخش","کاربری","تعرفه","پیش‌بینی","پیش بینی","روند","دوره وصول","درصد وصول","کنتور","فاضلاب","استان","گزارش مدیریتی","تحلیل جامع","وضعیت","رتبه‌بندی","رتبه بندی","هشدار","عملکرد","مقایسه","آمار"];
    if(greeting&&!contains(qNorm,domainTerms))throw new Error("سلام. درباره آمار، شاخص‌ها، سرانه‌ها، عملکرد امور و شهرها، تحلیل و پیش‌بینی آبفا سؤال کنید.");
    if(!contains(qNorm,domainTerms))throw new Error("این پرسش خارج از حوزه دستیار آبفا است. من فقط درباره آمار، شاخص‌ها، سرانه‌ها، تحلیل و پیش‌بینی اطلاعات آبفا پاسخ می‌دهم.");
-   const parsed=await parseAgentQuestion(contextualQuestion),intent=parsed.intent||{};
+   /* اگر سرویس تشخیص intent در دسترس نبود، پرسش‌های روشن با تشخیص قطعی محلی ادامه می‌یابند؛ پاسخ عددی همچنان فقط از موتورهای داده ساخته می‌شود. */
+   let intent={};
+   try{const parsed=await parseAgentQuestion(contextualQuestion);intent=parsed.intent||{};}
+   catch(parseError){
+    const clearlyLocal=!!localMetric||contains(qNorm,["تحلیل جامع استان","وضعیت استان","گزارش مدیریتی استان","تحلیل استان","هشدارهای مدیریتی","هشدار مالی","تعرفه","افزایش نرخ","افزایش تعرفه"]);
+    if(!clearlyLocal)throw parseError;
+    intent={dataset:(contains(qNorm,["روند","ماهانه","پیش‌بینی","پیش بینی","تا پایان سال","پایان سال","مقایسه"])||contains(qNorm,["تعرفه","افزایش نرخ","افزایش تعرفه"]))?"trend":"main",
+      metric:localMetric||"unknown",task:contains(qNorm,["پیش‌بینی","پیش بینی","تا پایان سال","پایان سال"])?"forecast":"aggregate"};
+    status.textContent="تشخیص خودکار محلی فعال شد؛ پاسخ از داده‌های داشبورد محاسبه می‌شود.";
+   }
    const descriptiveQuestion=contains(qNorm,["مشکل","مشکلات","تحلیل","علت","چرا","ناهنجاری","غیرعادی","بررسی کن"])&&!contains(qNorm,["روند","پیش‌بینی","پیش بینی"]);
    // تشخیص دوره وصول بر کلیدواژه عمومی «وصول» و حتی برچسب اشتباه مدل اولویت دارد.
    const cycleMetric=detectCycleMetric(qNorm);
