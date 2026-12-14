@@ -362,7 +362,7 @@ function answerTrend(q,rec,intent){
      out+="\n\nمقادیر ماهانه (حداکثر ۱۲ ماه آخر):\n"+monthly.join("\n");
    }
  }
- if(intent?.task==="compare"||intent?.comparison_year){
+ if((intent?.task==="compare"||intent?.comparison_year)&&!time.endYear){
    const compareYear=String(intent?.comparison_year||"");
    if(!compareYear) out+="\n\nبرای مقایسه، سال مبنا در سؤال مشخص نشده است.";
    else{
@@ -525,7 +525,8 @@ export function initSmartAgent(){
    /* پرسش عددی سرانه فقط محاسبه می‌شود؛ تحلیل مصرف و تحلیل مالی دو موتور مستقل دارند. */
    const wantsAnomaly=(contains(qNorm,["مشکلات مصرف","مشکل مصرف","تحلیل مصرف","ناهنجاری مصرف","صفرمصرف","سرانه بالا","تمرکز مصرف"])||(descriptiveQuestion&&localMetric==="consumption"))&&!wantsForecast;
    const useTrend=!wantsAnomaly&&!wantsOverview&&!wantsRanking&&!wantsAlerts&&!cycleMetric&&(intent.dataset==="trend"||asksTrend||wantsForecast||wantsTariffScenario);
-   if(intent.task==="compare"&&(!intent.comparison_year||!intent.year))throw new Error("سال جاری یا سال مقایسه از سؤال استخراج نشد؛ هر دو سال را مشخص کنید.");
+   const explicitYearRange=/(?:14\d{2}|[34]\d{2})\s*(?:تا|الی|–|-)\s*(?:14\d{2}|[34]\d{2})/.test(qNorm);
+   if(intent.task==="compare"&&(!intent.comparison_year||!intent.year)&&!explicitYearRange)throw new Error("سال جاری یا سال مقایسه از سؤال استخراج نشد؛ هر دو سال را مشخص کنید.");
    const rec=await loadRecord(useTrend?"trend":"main");
    const resolvedIntent={...intent,metric:localMetric||intent.metric};
    const answer=wantsOverview?answerProvinceOverview(rec):wantsRanking?answerRanking(qNorm,rec,resolvedIntent):wantsAlerts?answerFinanceAnalysis(qNorm,rec):wantsAnomaly?answerAnomaly(qNorm,rec):(descriptiveQuestion&&localMetric&&localMetric!=="consumption"&&!wantsForecast?answerFinanceAnalysis(qNorm,rec):(useTrend?answerTrend(normalize(canonical),rec,resolvedIntent):answerBase(qNorm,rec,resolvedIntent)));
