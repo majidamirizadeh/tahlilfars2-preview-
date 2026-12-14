@@ -78,7 +78,9 @@ function detectBaseScope(rows,q){
   const nv=normalize(v);
   return (nv.length>=3&&q.includes(nv))||usageAliases.some(a=>a.test(v)&&a.terms.some(t=>q.includes(normalize(t))));
  }).sort((a,b)=>normalize(b).length-normalize(a).length);
- const asksUsage=q.includes("کاربری")||usageNames.length>0;
+ // «بدون» باید کاربری را از مجموعه حذف کند، نه اینکه جست‌وجوی کاربری را نامعتبر کند.
+ const usageExclusions=usageValues.filter(v=>q.includes("بدون "+normalize(v))||(normalize(v).includes("فضای سبز")&&q.includes("بدون فضای سبز")));
+ const asksUsage=q.includes("کاربری")||usageNames.length>0||usageExclusions.length>0;
  const asksRural=contains(q,["روستا","روستاها","روستایی","روستاییان"]);
  const asksUrban=contains(q,["شهرها","شهرهای","شهری"])&&!q.includes("بخش");
  const asksCityWord=q.includes("شهر")||q.includes("بخش");
@@ -129,7 +131,11 @@ function detectBaseScope(rows,q){
    label=(label==="استان فارس"?"":label+" / ")+(asksRural?"روستاها":"شهرها");
    level="settlement";
  }
- if(asksUsage){
+ if(usageExclusions.length){
+   const excluded=new Set(usageExclusions.map(normalize));
+   filtered=filtered.filter(r=>!excluded.has(normalize(r.usage)));
+   label=(label==="استان فارس"?"":label+" / ")+"بدون "+usageExclusions.join("، ");level="usage";
+ }else if(asksUsage){
    const usages=usageNames;
    if(!usages.length)return {rows:[],label,level,clarification:"کاربری موردنظر در داده شناسایی نشد. نام دقیق کاربری را بنویسید."};
    const usage=usages[0];
@@ -278,31 +284,45 @@ function detectTariffScenario(q,model){
 }
 
 function detectTrendScope(model,q){
- const find=items=>items.slice().sort((a,b)=>b.t.length-a.t.length).find(x=>q.includes(normalize(x.t)));
+ const find=items=>items.slice().sort((a,b)=>normalize(b.t).length-normalize(a.t).length).find(x=>q.includes(normalize(x.t)));
  const asksPar=q.includes("امور"),asksCityWord=q.includes("شهر")||q.includes("بخش"),asksBt=q.includes("کاربری");
  const asksRural=contains(q,["روستا","روستاها","روستایی","روستاییان"]);
  const asksUrban=contains(q,["شهرها","شهرهای","شهری"])&&!q.includes("بخش");
- const par=find(model.pars),cityMatches=model.cities.filter(x=>x.t&&q.includes(normalize(x.t))).sort((a,b)=>normalize(b.t).length-normalize(a.t).length),city=cityMatches[0]||null,bt=find(model.bts);
+ const par=find(model.pars),cityMatches=model.cities.filter(x=>x.t&&q.includes(normalize(x.t))).sort((a,b)=>normalize(b.t).length-normalize(a.t).length),city=cityMatches[0]||null;
+ // نام کاربری‌ها از فهرست واقعی فایل ۱۵۰ گرفته می‌شود؛ «نیروی مسلح» همهٔ ردیف‌های علامت‌خورده را پوشش می‌دهد.
+ const armedMention=contains(q,["نیروی مسلح","نیروهای مسلح","مسلح"]);
+ const usageMatches=model.bts.filter(x=>q.includes(normalize(x.t))||
+   (/فضای\\s*سبز/.test(normalize(x.t))&&q.includes("فضای سبز"))||
+   (/نیرو(?:ی|های)\\s*مسلح/.test(normalize(x.t))&&armedMention));
+ const usageExclude=usageMatches.filter(x=>q.includes("بدون "+normalize(x.t))||
+   (normalize(x.t).includes("فضای سبز")&&q.includes("بدون فضای سبز")));
+ const usageInclude=usageMatches.filter(x=>!usageExclude.includes(x));
+ const asksUsage=asksBt||usageMatches.length>0;
+ const armedOnly=armedMention&&!q.includes("بدون");
  let pars=[],cities=[],bts=[],labels=[],settlement="all";
  if(asksPar){if(!par)return {error:"نام امور در سؤال مشخص است اما در فایل ۱۵۰ پیدا نشد."};pars=[par.id];labels.push(par.t);}
- // نام شهر حتی بدون واژهٔ «شهر» شناسایی می‌شود؛ شهرهای هم‌نام نیازمند تأیید امور هستند.
  if(cityMatches.length>1&&cityMatches[0].t===cityMatches[1].t&&!asksPar)return {error:"نام «"+city.t+"» در چند امور تکرار شده است. نام امور مربوط را هم مشخص کنید."};
  if(city){cities=[city.id];labels.push(city.t);if(!asksPar)pars=[city.par];}
  else if(asksCityWord&&!asksUrban&&!asksRural)return {error:"نام شهر یا بخش مشخص نشد. نام آن را دقیق‌تر بنویسید."};
  if(asksRural){settlement="rural";if(!labels.includes("روستاها"))labels.push("روستاها");}
  else if(asksUrban){settlement="urban";if(!labels.includes("شهرها"))labels.push("شهرها");}
- if(asksBt){if(!bt)return {error:"نام کاربری در سؤال مشخص است اما در فایل ۱۵۰ پیدا نشد."};bts=[bt.id];labels.push(bt.t);}
+ if(asksUsage&&!usageMatches.length)return {error:"نام کاربری در سؤال مشخص است اما در فهرست واقعی کاربری‌های فایل ۱۵۰ پیدا نشد."};
+ if(armedOnly)labels.push("نیروهای مسلح");
+ else if(usageInclude.length){bts=usageInclude.map(x=>x.id);labels.push(...usageInclude.map(x=>x.t));}
+ if(usageExclude.length)labels.push("بدون "+usageExclude.map(x=>x.t).join("، "));
  if(city?.rural&&cities.length)settlement="rural";
- if(!labels.length)return {pars,cities,bts,settlement,label:"کل استان",level:"province"};
- return {pars,cities,bts,settlement,label:labels.join(" / "),level:asksBt?"bt":cities.length?"city":settlement!=="all"?"settlement":"par"};
+ if(!labels.length)return {pars,cities,bts,settlement,armedOnly,excludeBts:usageExclude.map(x=>x.id),label:"کل استان",level:"province"};
+ return {pars,cities,bts,settlement,armedOnly,excludeBts:usageExclude.map(x=>x.id),label:labels.join(" / "),level:asksUsage?"bt":cities.length?"city":settlement!=="all"?"settlement":"par"};
 }
 function detectTime(model,q){
- let year="",month=0;
- const y=q.match(/(?:^|\D)(14\d{2})(?:\D|$)/);if(y)year=y[1];
- const code=q.match(/(?:^|\D)(14\d{2})(0[1-9]|1[0-2])(?:\D|$)/);if(code){year=code[1];month=Number(code[2]);}
+ // سال‌های سه‌رقمی مانند ۴۰۲ تا ۴۰۵ به سال شمسی کامل تبدیل می‌شوند.
+ const yearToken=s=>{const n=Number(s);return n>=100&&n<=499?String(1400+n):String(n);};
+ const years=[...q.matchAll(/(?:^|\\D)(14\\d{2}|[۳-۴]\\d{2}|[34]\\d{2})(?=\\D|$)/g)].map(m=>yearToken(m[1]));
+ let year=years[0]||"",endYear=years.length>1?years[1]:"",month=0;
+ const code=q.match(/(?:^|\\D)(14\\d{2})(0[1-9]|1[0-2])(?:\\D|$)/);if(code){year=code[1];endYear="";month=Number(code[2]);}
  for(let i=0;i<MONTHS.length;i++)if(q.includes(normalize(MONTHS[i])))month=i+1;
  if(month&&!year){const last=String(model.months.at(-1)||"");year=last.slice(0,4);}
- return {year,month};
+ return {year,endYear,month,yearRange:!!endYear};
 }
 function fmtTrend(id,v){
  if(v==null||!Number.isFinite(v))return "—";
@@ -313,11 +333,13 @@ function fmtTrend(id,v){
 function answerTrend(q,rec,intent){
  const model=prepare(rec.processedData),M=model.months.length;
  const scope=detectTrendScope(model,q);if(scope.error)return scope.error;
- const filtered=filterRecs(model,{armed:"with",settlement:scope.settlement,pars:new Set(scope.pars),cities:new Set(scope.cities),bts:new Set(scope.bts)});
+ const filtered0=filterRecs(model,{armed:scope.armedOnly?"only":"with",settlement:scope.settlement,pars:new Set(scope.pars),cities:new Set(scope.cities),bts:new Set(scope.bts)});
+ const excluded=new Set(scope.excludeBts||[]);
+ const filtered=excluded.size?filtered0.filter(r=>!excluded.has(r.bt)):filtered0;
  if(!filtered.length)return "برای این ترکیب فیلتر در فایل ۱۵۰ داده‌ای پیدا نشد.";
  const it=sumItems(filtered,M),metric=(intent?.metric&&TREND_METRICS[intent.metric]?intent.metric:(detectTrendMetric(q)||(detectTariffScenario(q,model)?"income":""))),detectedTime=detectTime(model,q),tariffMention=!!detectTariffScenario(q,model),forecastQuestion=contains(q,["پیش‌بینی","پیش بینی","تا پایان سال","پایان سال"])||intent?.task==="forecast"||tariffMention,latestYear=String(model.months.at(-1)||"").slice(0,4),time=(forecastQuestion&&(tariffMention||contains(q,["تا پایان سال","پایان سال","آخر سال"])))?{year:latestYear,month:0}:{year:intent?.year?String(intent.year):detectedTime.year,month:intent?.month||detectedTime.month};
  if(!metric)return "این شاخص در موتور روند فایل ۱۵۰ پشتیبانی نمی‌شود؛ برای روند، مصرف، درآمد، وصول، درصد وصول یا اجزای درآمد را بپرسید.";
- const indices=[];for(let i=0;i<M;i++){const c=String(model.months[i]);if((!time.year||c.slice(0,4)===time.year)&&(!time.month||Number(c.slice(4))===time.month))indices.push(i);}
+ const indices=[];for(let i=0;i<M;i++){const c=String(model.months[i]),y=c.slice(0,4);if((!time.year||y>=time.year)&&(!time.endYear||y<=time.endYear)&&(!time.month||Number(c.slice(4))===time.month))indices.push(i);}
  if(!indices.length)return "برای سال/ماه درخواستی داده‌ای در فایل ۱۵۰ وجود ندارد.";
  const title=TREND_METRICS[metric]?.t||metric,first=indices[0],last=indices.at(-1);
  let value;
@@ -325,9 +347,15 @@ function answerTrend(q,rec,intent){
    let inc=0,col=0;for(const i of indices){inc+=it.income[i]||0;col+=it.collection[i]||0;}value=inc>0?col/inc*100:0;
  }else value=indices.reduce((s,i)=>s+(it[metric]?.[i]||0),0);
  let out="در "+scope.label+"، "+title;
- if(time.year)out+=" در سال "+time.year;
+ if(time.year)out+=time.endYear?" در بازهٔ سال‌های "+time.year+" تا "+time.endYear:" در سال "+time.year;
  if(time.month)out+="، ماه "+MONTHS[time.month-1];
  out+=" برابر **"+fmtTrend(metric,value)+"** است.";
+ // بازهٔ چندساله: جمع کل همراه با تفکیک سالانه؛ سال فاقد داده صریحاً گزارش می‌شود.
+ if(time.endYear&&!time.month){
+   const years=[];for(let y=Number(time.year);y<=Number(time.endYear);y++)years.push(String(y));
+   const breakdown=years.map(y=>{const ix=indices.filter(i=>String(model.months[i]).slice(0,4)===y);if(!ix.length)return y+": داده موجود نیست";const inc=ix.reduce((z,i)=>z+(it.income[i]||0),0),col=ix.reduce((z,i)=>z+(it.collection[i]||0),0);const v=metric==="ratio"?(inc>0?col/inc*100:0):ix.reduce((z,i)=>z+(it[metric]?.[i]||0),0);return y+": "+fmtTrend(metric,v);});
+   out+="\\n\\nتفکیک سالانه:\\n"+breakdown.join("\\n");
+ }
  if(!time.month&&indices.length>1){
    if(q.includes("ماهانه")||q.includes("روند ماه")||q.includes("جزئیات ماه")){
      const monthly=indices.slice(-12).map(i=>{const v=metric==="ratio"?(it.income[i]>0?it.collection[i]/it.income[i]*100:0):(it[metric]?.[i]||0);return String(model.months[i]).slice(0,4)+"/"+String(model.months[i]).slice(4)+": "+fmtTrend(metric,v);});
@@ -480,7 +508,8 @@ export function initSmartAgent(){
    const descriptiveQuestion=contains(qNorm,["مشکل","مشکلات","تحلیل","علت","چرا","ناهنجاری","غیرعادی","بررسی کن"])&&!contains(qNorm,["روند","پیش‌بینی","پیش بینی"]);
    // تشخیص دوره وصول بر کلیدواژه عمومی «وصول» و حتی برچسب اشتباه مدل اولویت دارد.
    const cycleMetric=detectCycleMetric(qNorm);
-   const asksTrend=intent.dataset==="trend"||contains(qNorm,["روند","ماهانه","پیش‌بینی","پیش بینی","تا پایان سال","پایان سال","مقایسه"]);
+   const hasYearMention=/(?:^|\\D)(?:14\\d{2}|[۳-۴]\\d{2}|[34]\\d{2})(?=\\D|$)/.test(qNorm);
+   const asksTrend=intent.dataset==="trend"||hasYearMention||contains(qNorm,["روند","ماهانه","پیش‌بینی","پیش بینی","تا پایان سال","پایان سال","مقایسه"]);
    const localMetric=cycleMetric||(asksTrend?(detectTrendMetric(qNorm)||detectBaseMetric(qNorm)):(detectBaseMetric(qNorm)||detectTrendMetric(qNorm)));
    if(descriptiveQuestion&&!localMetric&&!contains(qNorm,["تحلیل جامع استان","وضعیت استان","گزارش مدیریتی استان","تحلیل استان","هشدار مالی","تحلیل مالی","مشکلات مالی"]))throw new Error("برای تحلیل، شاخص موردنظر مشخص نیست. منظورتان مشکلات مصرف، درصد وصول، دوره وصول مطالبات یا بدهی است؟");
    if(intent.metric==="unknown"&&!descriptiveQuestion&&!localMetric&&!contains(qNorm,["هشدارهای مدیریتی","هشدار مالی","تعرفه","افزایش نرخ","افزایش تعرفه"]))throw new Error("شاخص سؤال مشخص نشد. منظور شما کدام شاخص است؟ برای مثال مصرف، درصد وصول، دوره وصول یا سرانه مصرف.");
@@ -495,7 +524,7 @@ export function initSmartAgent(){
    const wantsAlerts=contains(qNorm,["هشدارهای مدیریتی","هشدار مالی","مشکلات مالی","مشکلات وصول","تحلیل بدهی","تحلیل مالی","علت مشکلات بدهی"]);
    /* پرسش عددی سرانه فقط محاسبه می‌شود؛ تحلیل مصرف و تحلیل مالی دو موتور مستقل دارند. */
    const wantsAnomaly=(contains(qNorm,["مشکلات مصرف","مشکل مصرف","تحلیل مصرف","ناهنجاری مصرف","صفرمصرف","سرانه بالا","تمرکز مصرف"])||(descriptiveQuestion&&localMetric==="consumption"))&&!wantsForecast;
-   const useTrend=!wantsAnomaly&&!wantsOverview&&!wantsRanking&&!wantsAlerts&&!cycleMetric&&(intent.dataset==="trend"||wantsForecast||wantsTariffScenario);
+   const useTrend=!wantsAnomaly&&!wantsOverview&&!wantsRanking&&!wantsAlerts&&!cycleMetric&&(intent.dataset==="trend"||asksTrend||wantsForecast||wantsTariffScenario);
    if(intent.task==="compare"&&(!intent.comparison_year||!intent.year))throw new Error("سال جاری یا سال مقایسه از سؤال استخراج نشد؛ هر دو سال را مشخص کنید.");
    const rec=await loadRecord(useTrend?"trend":"main");
    const resolvedIntent={...intent,metric:localMetric||intent.metric};
