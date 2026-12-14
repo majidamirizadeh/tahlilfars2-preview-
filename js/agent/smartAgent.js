@@ -413,7 +413,7 @@ export function initSmartAgent(){
  $("#abfaAgentForm",root).addEventListener("submit",async e=>{
   e.preventDefault();const question=input.value.trim();if(!question)return;input.value="";
   const context=replyContext;setReply(null);
-  const contextualQuestion=context?(("پرسش قبلی: "+String(context.question||"").slice(0,250)+"؛ پاسخ قبلی: "+String(context.answer||"").replace(/\s+/g," ").slice(0,350)+"؛ پرسش تکمیلی: "+question).slice(0,1200)):question;
+  const contextualQuestion=context&&question.length<300?(("پرسش قبلی: "+String(context.question||"").slice(0,90)+"؛ پاسخ قبلی: "+String(context.answer||"").replace(/\s+/g," ").slice(0,90)+"؛ پیگیری: "+question).slice(0,500)):question;
   add("user",question);
   const pending=add("assistant","در حال بررسی…"),send=$("#abfaAgentSend",root);send.disabled=true;
   try{
