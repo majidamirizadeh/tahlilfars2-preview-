@@ -49,30 +49,71 @@ async function loadRecord(id){
  if(!rec?.processedData?.rows?.length)throw new Error("داده پردازش‌شدهٔ فایل "+(id==="trend"?"۱۵۰ (روند)":"۱۵۲۰")+" پیدا نشد. ابتدا داشبورد را به‌روزرسانی کنید.");
  return rec;
 }
+/* تشخیص محدوده از روی نام واقعی امور/شهرها؛ وجود واژهٔ «شهر» الزامی نیست. */
 function detectBaseScope(rows,q){
- const asksPar=q.includes("امور"),asksUsage=q.includes("کاربری");
+ const values=k=>[...new Set((rows||[]).map(r=>String(r[k]||"").trim()).filter(Boolean))];
+ const matchValues=list=>list.filter(v=>v&&q.includes(normalize(v))).sort((a,b)=>normalize(b).length-normalize(a).length);
+ const cityNames=matchValues(values("city"));
+ const areaNames=matchValues(values("area"));
+ const asksArea=q.includes("امور");
+ const asksUsage=q.includes("کاربری");
  const asksRural=contains(q,["روستا","روستاها","روستایی","روستاییان"]);
- const find=k=>[...new Set(rows.map(r=>String(r[k]||"").trim()).filter(Boolean))].sort((a,b)=>b.length-a.length).find(v=>q.includes(normalize(v)))||"";
- const cityName=find("city");
- const asksUrban=(contains(q,["شهرها","شهرهای","شهری"])||q.includes("شهر")&&!cityName)&&!q.includes("بخش");
- // «شهرها/روستاها» به معنی نوع سکونت است؛ نام شهر یا امور به‌صورت فیلتر مستقل اعمال می‌شود.
- const province=(q.includes("استان فارس")||q.includes("کل استان")||q==="استان")&&!asksPar&&!q.includes("شهر")&&!asksUsage&&!asksRural;
- if(province)return {rows,label:"استان فارس",level:"province"};
- let filtered=rows,label="استان فارس",level="province";
- if(asksPar){const v=find("area");if(!v)return {rows:[],label:"امور نامشخص",level:"area"};filtered=filtered.filter(r=>r.area===v);label=v;level="area";}
- if(asksRural||asksUrban){const type=asksRural?"روستا":"شهر";filtered=filtered.filter(r=>r.settlementType===type);label=(label==="استان فارس"?"":label+" / ")+(asksRural?"روستاها":"شهرها");level="settlement";}
- // فیلتر نام شهر/بخش مستقل از نوع سکونت اعمال می‌شود تا فیلترهای ترکیبی از بین نروند.
- if(q.includes("شهر")||q.includes("بخش")){if(cityName){filtered=filtered.filter(r=>r.city===cityName);label=(label==="استان فارس"?"":label+" / ")+cityName;level="city";}else if(!asksUrban&&!asksRural)return {rows:[],label:"شهر مشخص نشده",level:"city"};}
- if(asksUsage){const v=find("usage");if(!v)return {rows:[],label:"کاربری مشخص نشده",level:"usage"};filtered=filtered.filter(r=>r.usage===v);label=(label==="استان فارس"?"":label+" / ")+v;level="usage";}
- if(!asksPar&&!asksUsage&&!asksRural&&!asksUrban&&!(q.includes("شهر")||q.includes("بخش"))){
-   return {rows,label:"استان فارس",level:"province"};
+ const asksUrban=contains(q,["شهرها","شهرهای","شهری"])&&!q.includes("بخش");
+ const asksCityWord=q.includes("شهر")||q.includes("بخش");
+ const provinceAsked=contains(q,["استان فارس","کل استان","استان"]);
+ let filtered=rows||[],label="استان فارس",level="province";
+ // اگر نام شهر در بیش از یک امور تکرار شده باشد، بدون تأیید کاربر انتخاب نمی‌کنیم.
+ let cityName=cityNames[0]||"";
+ if(cityName){
+   const parents=[...new Set(filtered.filter(r=>normalize(r.city)===normalize(cityName)).map(r=>String(r.area||"").trim()))];
+   if(parents.length>1&&!asksArea)return {rows:[],label:cityName,level:"city",clarification:"نام «"+cityName+"» در بیش از یک امور دیده می‌شود. نام امور مربوط را هم مشخص کنید تا محدوده اشتباه انتخاب نشود."};
+   filtered=filtered.filter(r=>normalize(r.city)===normalize(cityName));
+   if(asksArea){
+     const areaName=areaNames[0];
+     if(!areaName)return {rows:[],label:"امور نامشخص",level:"area",clarification:"نام امور در سؤال آمده، اما نام آن در داده پیدا نشد. نام امور را دقیق‌تر بنویسید."};
+     filtered=filtered.filter(r=>normalize(r.area)===normalize(areaName));
+     if(!filtered.length)return {rows:[],label:areaName+" / "+cityName,level:"city",clarification:"شهر «"+cityName+"» در امور «"+areaName+"» پیدا نشد. نام شهر یا امور را تأیید کنید."};
+     label=areaName+" / "+cityName;
+   }else label=(parents[0]?parents[0]+" / ":"")+cityName;
+   level="city";
+ }else if(asksArea){
+   const areaName=areaNames[0];
+   if(!areaName)return {rows:[],label:"امور نامشخص",level:"area",clarification:"نام امور در سؤال آمده، اما در داده پیدا نشد. نام امور را دقیق‌تر بنویسید."};
+   filtered=filtered.filter(r=>normalize(r.area)===normalize(areaName));
+   label=areaName;level="area";
+ }else if(areaNames.length&&!asksCityWord&&!asksUrban&&!asksRural){
+   // نام دقیق یکی از امور بدون واژهٔ «امور»
+   const areaName=areaNames[0];
+   filtered=filtered.filter(r=>normalize(r.area)===normalize(areaName));
+   label=areaName;level="area";
+ }else if(asksRural||asksUrban){
+   const type=asksRural?"روستا":"شهر";
+   filtered=filtered.filter(r=>normalize(r.settlementType)===normalize(type));
+   label=asksRural?"روستاها":"شهرها";level="settlement";
+ }else if(asksCityWord){
+   return {rows:[],label:"شهر مشخص نشده",level:"city",clarification:"نام شهر یا بخش را مشخص کنید؛ برای مثال «مصرف شهر کازرون»."};
+ }else if(!provinceAsked){
+   return {rows:[],label:"محدوده مشخص نشده",level:"unknown",clarification:"محدوده سؤال مشخص نیست. نام یک امور، شهر یا «کل استان فارس» را بنویسید."};
+ }
+ if(asksRural||asksUrban){
+   const type=asksRural?"روستا":"شهر";
+   filtered=filtered.filter(r=>normalize(r.settlementType)===normalize(type));
+   label=(label==="استان فارس"?"":label+" / ")+(asksRural?"روستاها":"شهرها");
+   level="settlement";
+ }
+ if(asksUsage){
+   const usages=matchValues(values("usage"));
+   if(!usages.length)return {rows:[],label,level,clarification:"کاربری موردنظر در داده شناسایی نشد. نام دقیق کاربری را بنویسید."};
+   const usage=usages[0];
+   filtered=filtered.filter(r=>normalize(r.usage)===normalize(usage));
+   label=(label==="استان فارس"?"":label+" / ")+usage;level="usage";
  }
  return {rows:filtered,label:label||"استان فارس",level};
 }
 function answerBase(q,rec,intent){
  const rows=rec.processedData.rows,id=intent?.metric&&BASE_LABELS[intent.metric]?intent.metric:detectBaseMetric(q);
  if(!id)return "شاخص گزارش ۱۵۲۰ مشخص نیست. درباره تعداد مشترک، مصرف، درآمد، وصول، بدهی، درصد وصول، دوره وصول، ریسک بدهی و سرانه‌ها سؤال کنید.";
- const scope=detectBaseScope(rows,q);if(!scope.rows.length)return "برای دامنه‌ای که در سؤال گفته‌اید رکوردی در گزارش ۱۵۲۰ پیدا نکردم.";
+ const scope=detectBaseScope(rows,q);if(scope.clarification)return scope.clarification;if(!scope.rows.length)return "برای محدوده‌ای که مشخص کردید رکوردی در گزارش ۱۵۲۰ پیدا نکردم؛ نام محدوده را بررسی کنید."
  window.__REPORT_MONTHS=rec.processedData.period?.months||1;window.__REPORT_DAYS=rec.processedData.period?.days||1;
  let out="در "+scope.label+"، "+BASE_LABELS[id]+" برابر **"+fmtBase(calc(scope.rows,id),id)+"** است.";
  return out;
@@ -81,7 +122,8 @@ function answerBase(q,rec,intent){
 /* تحلیل توصیفی مصرف با موتور رسمی ناهنجاری */
 function answerAnomaly(q,rec){
  const rows=scopeRows(rec.processedData.rows||[],{armed:ARMED_DEFAULT,settlement:"all"}),scope=detectBaseScope(rows,q);
- if(!scope.rows.length)return "برای محدوده موردنظر داده‌ای در گزارش ۱۵۲۰ پیدا نشد.";
+ if(scope.clarification)return scope.clarification;
+ if(!scope.rows.length)return "برای محدوده موردنظر داده‌ای در گزارش ۱۵۲۰ پیدا نشد؛ نام محدوده را بررسی کنید."
  const keys=new Set(scope.rows.map(r=>[r.area,r.city,r.usage].join("\u0000")));
  const result=analyzeAnomalies(rows),selected=result.records.filter(r=>keys.has([r.area,r.city,r.usage].join("\u0000")));
  if(!selected.length)return "برای این محدوده رکورد قابل تحلیل پیدا نشد.";
@@ -259,19 +301,24 @@ export function initSmartAgent(){
   add("user",question);
   const pending=add("assistant","در حال بررسی…"),send=$("#abfaAgentSend",root);send.disabled=true;
   try{
+   const qNorm=normalize(question);
+   const greeting=contains(qNorm,["سلام","درود","وقت بخیر"]);
+   const domainTerms=["آبفا","مصرف","آب","درآمد","فروش","وصول","بدهی","مطالبات","مشترک","سرانه","شاخص","امور","شهر","بخش","کاربری","تعرفه","پیش‌بینی","پیش بینی","روند","دوره وصول","درصد وصول","کنتور","فاضلاب"];
+   if(greeting&&!contains(qNorm,domainTerms))throw new Error("سلام. درباره آمار، شاخص‌ها، سرانه‌ها، عملکرد امور و شهرها، تحلیل و پیش‌بینی آبفا سؤال کنید.");
+   if(!contains(qNorm,domainTerms))throw new Error("این پرسش خارج از حوزه دستیار آبفا است. من فقط درباره آمار، شاخص‌ها، سرانه‌ها، تحلیل و پیش‌بینی اطلاعات آبفا پاسخ می‌دهم.");
    const parsed=await parseAgentQuestion(contextualQuestion),intent=parsed.intent||{};
-   const descriptiveQuestion=contains(normalize(question),["مشکل","مشکلات","تحلیل","علت","چرا","ناهنجاری","غیرعادی","بررسی کن"])&&!contains(normalize(question),["روند","پیش‌بینی","پیش بینی"]);
-   const localMetric=detectTrendMetric(normalize(question))||detectBaseMetric(normalize(question));
-   if(intent.metric==="unknown"&&!descriptiveQuestion&&!localMetric)throw new Error("شاخص سؤال مشخص نشد. نام شاخص را دقیق‌تر بیان کنید.");
+   const descriptiveQuestion=contains(qNorm,["مشکل","مشکلات","تحلیل","علت","چرا","ناهنجاری","غیرعادی","بررسی کن"])&&!contains(qNorm,["روند","پیش‌بینی","پیش بینی"]);
+   const localMetric=detectTrendMetric(qNorm)||detectBaseMetric(qNorm);
+   if(intent.metric==="unknown"&&!descriptiveQuestion&&!localMetric)throw new Error("شاخص سؤال مشخص نشد. منظور شما کدام شاخص است؟ برای مثال مصرف، درصد وصول، دوره وصول یا سرانه مصرف.");
    const metricWords={customers:"تعداد مشترک",consumption:"مصرف",income:"درآمد",collection:"وصول",ratio:"درصد وصول",idxCollection:"درصد وصول",idxCycle:"دوره وصول مطالبات",debtRisk:"شاخص ریسک بدهی",debtGrowth:"درصد رشد بدهی",idxPrice:"قیمت هر مترمکعب",perCollection:"سرانه وصول",perIncome:"سرانه درآمد",perConsumption:"سرانه مصرف",perDebt:"سرانه بدهی",debtStart:"بدهی ابتدای دوره",debtEnd:"مانده بدهی",water:"آب بها",sewage:"فاضلاب بها",excess:"مازاد ظرفیت",hot:"فصل گرم",tax:"مالیات",other:"سایر درآمد"};
    const monthNames=["","فروردین","اردیبهشت","خرداد","تیر","مرداد","شهریور","مهر","آبان","آذر","دی","بهمن","اسفند"];
-   const canonical=[metricWords[intent.metric]||"",question,intent.office?("امور "+String(intent.office).replace(/^امور\\s*/,"")):"",intent.city?("شهر "+intent.city):"",intent.usage?("کاربری "+intent.usage):"",intent.settlement==="rural"?"روستاها":intent.settlement==="urban"?"شهرها":"",intent.year?String(intent.year):"",intent.month?monthNames[Number(intent.month)]:"",intent.comparison_year?("مقایسه با سال "+intent.comparison_year):"",intent.task==="monthly"?"ماهانه":intent.task==="forecast"?"پیش‌بینی":""].filter(Boolean).join(" ");
+   const canonical=[metricWords[localMetric]||metricWords[intent.metric]||"",question,intent.office?("امور "+String(intent.office).replace(/^امور\\s*/,"")):"",intent.city?("شهر "+intent.city):"",intent.usage?("کاربری "+intent.usage):"",intent.settlement==="rural"?"روستاها":intent.settlement==="urban"?"شهرها":"",intent.year?String(intent.year):"",intent.month?monthNames[Number(intent.month)]:"",intent.comparison_year?("مقایسه با سال "+intent.comparison_year):"",intent.task==="monthly"?"ماهانه":intent.task==="forecast"?"پیش‌بینی":""].filter(Boolean).join(" ");
    const wantsForecast=contains(normalize(question),["پیش‌بینی","پیش بینی","تا پایان سال","پایان سال"])||intent.task==="forecast";
-   const wantsAnomaly=(descriptiveQuestion||contains(normalize(question),["صفرمصرف","سرانه بالا","تمرکز مصرف"]))&&!wantsForecast;
+   const wantsAnomaly=(contains(qNorm,["مشکلات مصرف","مشکل مصرف","تحلیل مصرف","ناهنجاری مصرف","صفرمصرف","سرانه بالا","تمرکز مصرف"])||(descriptiveQuestion&&localMetric==="consumption"))&&!wantsForecast;
    const useTrend=!wantsAnomaly&&(intent.dataset==="trend"||wantsForecast);
    if(intent.task==="compare"&&(!intent.comparison_year||!intent.year))throw new Error("سال جاری یا سال مقایسه از سؤال استخراج نشد؛ هر دو سال را مشخص کنید.");
    const rec=await loadRecord(useTrend?"trend":"main");
-   const answer=wantsAnomaly?answerAnomaly(normalize(question),rec):(useTrend?answerTrend(normalize(canonical),rec,intent):answerBase(normalize(canonical),rec,intent));
+   const resolvedIntent={...intent,metric:localMetric||intent.metric};\n   const answer=wantsAnomaly?answerAnomaly(qNorm,rec):(useTrend?answerTrend(normalize(canonical),rec,resolvedIntent):answerBase(normalize(canonical),rec,resolvedIntent));
    renderAnswer(pending.querySelector(".abfa-agent-message-body"),answer);
    const actions=document.createElement("div");actions.className="abfa-agent-message-actions";
    const replyBtn=document.createElement("button");replyBtn.type="button";replyBtn.textContent="پاسخ";replyBtn.addEventListener("click",()=>setReply({question:contextualQuestion,answer,intent,dataset:useTrend?"trend":"main"}));actions.appendChild(replyBtn);
