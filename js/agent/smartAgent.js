@@ -4,6 +4,7 @@ import {canUseAgent, parseAgentQuestion} from "../auth/auth.js";
 import {META, calc} from "../engines/metrics.js";
 import {prepare, filterRecs, sumItems, over, MAIN, METRICS as TREND_METRICS, PARTS, fmtFa, forecastMetric, yearEnd, addMonths} from "../engines/trendEngine.js";
 import {analyzeAnomalies} from "../engines/anomalyEngine.js";
+import {analyzeFinance, buildFinView} from "../engines/financeEngine.js";
 import {scopeRows, ARMED_DEFAULT} from "../filters/scopeFilters.js";
 
 let initialized=false, recognition=null, listening=false;
@@ -159,6 +160,101 @@ function answerAnomaly(q,rec){
  out.push("این هشدارها اولویت بررسی‌اند، نه اثبات هدررفت، تخلف یا علت فیزیکی. آستانه‌ها تابع تنظیمات تب تحلیل ناهنجاری هستند.");
  return out.join("\n");
 }
+
+/* تحلیل مالی و هشدارهای وصول/بدهی از موتور رسمی مالی پروژه؛ مدل زبانی فقط متن را توضیح می‌دهد. */
+function answerFinanceAnalysis(q,rec){
+ const rows=scopeRows(rec.processedData.rows||[],{armed:ARMED_DEFAULT,settlement:"all"});
+ const scope=detectBaseScope(rows,q);
+ if(scope.clarification)return scope.clarification;
+ if(!scope.rows.length)return "برای محدوده موردنظر داده‌ای در گزارش ۱۵۲۰ پیدا نشد.";
+ const days=Number(rec.processedData.period?.days)||1;
+ const fin=analyzeFinance(rows,{days,tag:rec.version||""});
+ if(fin.errors?.length)return "تحلیل مالی به‌دلیل خطای محاسباتی کامل نشد؛ داده و تنظیمات تحلیل مالی باید بررسی شود.";
+ const area=scope.level==="area"||scope.level==="city"||scope.level==="usage" ? (scope.rows[0]?.area||"") : "";
+ const city=scope.level==="city" ? (scope.rows[0]?.city||"") : "";
+ const usage=scope.level==="usage" ? (scope.rows[0]?.usage||"") : "";
+ const view=buildFinView(fin,{area,city,usage});
+ const c=view.counts||{}, sev=c.sev||{};
+ const out=[
+  "تحلیل مالی "+scope.label+":",
+  "موارد بررسی‌شده: "+fmtFa(view.scopeCount||0)+"؛ موارد دارای هشدار: "+fmtFa(c.any||0)+"؛ عملکرد مطلوب: "+fmtFa(c.good||0)+".",
+  "شدت هشدارها — مهم: "+fmtFa(sev[3]||0)+"؛ هشدار: "+fmtFa(sev[2]||0)+"؛ قابل‌توجه: "+fmtFa(sev[1]||0)+"."
+ ];
+ if(view.causes?.length)out.push("علت‌های غالب ثبت‌شده در موتور: "+view.causes.slice(0,4).map(x=>x.label+" ("+fmtFa(x.n)+" مورد)").join("؛ ")+".");
+ if(view.top?.length){
+  out.push("موارد دارای اولویت بررسی:");
+  view.top.slice(0,7).forEach((x,i)=>out.push((i+1)+") "+x.area+" / "+x.city+" / "+x.usage+" — "+(x.text||"نیازمند بررسی") ));
+ }else out.push("با تنظیمات فعلی موتور، مورد مالی دارای هشدار ثبت نشده است؛ این به معنی نبود قطعی مشکل نیست.");
+ if(view.drill?.length && scope.level!=="usage"){
+  out.push("واحدهای نیازمند توجه:");
+  view.drill.filter(x=>x.matched>0).slice(0,5).forEach((x,i)=>out.push((i+1)+") "+x.name+" — "+fmtFa(x.matched)+" مورد هشدار؛ "+(x.cause||"علت غالب مشخص نشده")));
+ }
+ out.push("مبنای تشخیص، مقایسه آماری با گروه‌های مشابه و آستانه‌های تنظیم‌شده پروژه است؛ این نتایج علت قطعی، تخلف یا قصور را اثبات نمی‌کند.");
+ return out.join("\n");
+}
+
+/* رتبه‌بندی تک‌شاخصی و قطعی؛ رتبه مرکب بدون وزن مصوب ساخته نمی‌شود. */
+function answerRanking(q,rec,intent){
+ const rows=scopeRows(rec.processedData.rows||[],{armed:ARMED_DEFAULT,settlement:"all"});
+ const id=(intent?.metric&&BASE_LABELS[intent.metric])?intent.metric:detectBaseMetric(q);
+ if(!id)return "برای رتبه‌بندی، شاخص را مشخص کنید؛ مانند درصد وصول، دوره وصول، سرانه بدهی یا سرانه مصرف.";
+ window.__REPORT_MONTHS=rec.processedData.period?.months||1;
+ window.__REPORT_DAYS=rec.processedData.period?.days||1;
+ const normQ=normalize(q);
+ const hasArea=rows.some(r=>normQ.includes(normalize(r.area))||normQ.includes(normalize(r.area).replace(/^امور\s*/,"")));
+ const hasCity=rows.some(r=>normQ.includes(normalize(r.city)));
+ let scopeRows0=rows,scopeLabel="استان فارس";
+ if(hasArea||hasCity){
+  const s=detectBaseScope(rows,normQ);
+  if(s.clarification)return s.clarification;
+  scopeRows0=s.rows;scopeLabel=s.label;
+ }
+ const byUsage=normQ.includes("کاربری");
+ const byCity=!byUsage&&(normQ.includes("شهرها")||normQ.includes("شهرهای")||hasArea);
+ const groups=new Map();
+ for(const r of scopeRows0){
+  const key=byUsage?r.usage:byCity?(r.area+" / "+r.city):r.area;
+  if(!groups.has(key))groups.set(key,[]);
+  groups.get(key).push(r);
+ }
+ const ranked=[...groups.entries()].map(([name,rs])=>({name,value:calc(rs,id),n:rs.length,customers:rs.reduce((s,r)=>s+(Number(r.customers)||0),0)}))
+  .filter(x=>Number.isFinite(x.value)&&x.n>0);
+ if(!ranked.length)return "برای این رتبه‌بندی داده معتبر کافی وجود ندارد.";
+ const reverse=!!META[id]?.reverse;
+ const high=[...ranked].sort((a,b)=>b.value-a.value).slice(0,5);
+ const low=[...ranked].sort((a,b)=>a.value-b.value).slice(0,5);
+ const fmt=x=>fmtBase(x.value,id);
+ const target=byUsage?"کاربری‌ها":byCity?"شهرها":"امور";
+ const out=["رتبه‌بندی "+target+" بر اساس "+BASE_LABELS[id]+" — محدوده: "+scopeLabel+".",
+  "بیشترین مقدار: "+high.map((x,i)=>(i+1)+") "+x.name+" — "+fmt(x)).join("؛ ")+".",
+  "کمترین مقدار: "+low.map((x,i)=>(i+1)+") "+x.name+" — "+fmt(x)).join("؛ ")+"."
+ ];
+ out.push(reverse?"در این شاخص مقدار کمتر وضعیت مطلوب‌تری دارد؛ بنابراین فهرست کمترین‌ها از نظر جهت شاخص مناسب‌تر است.":"این رتبه‌بندی صرفاً بر اساس مقدار شاخص است؛ بیشتر بودن شاخص لزوماً به معنی عملکرد بهتر نیست.");
+ out.push("رتبه‌بندی چندشاخصی یا امتیاز کلی بدون تعیین و تصویب وزن شاخص‌ها انجام نشده است.");
+ return out.join("\n");
+}
+
+/* گزارش مدیریتی فشرده استان؛ شاخص‌ها از گزارش ۱۵۲۰ و هشدارهای مالی از موتور مستقل پروژه می‌آیند. */
+function answerProvinceOverview(rec){
+ const rows=scopeRows(rec.processedData.rows||[],{armed:ARMED_DEFAULT,settlement:"all"});
+ if(!rows.length)return "داده‌ای برای تحلیل استان در دسترس نیست.";
+ window.__REPORT_MONTHS=rec.processedData.period?.months||1;
+ window.__REPORT_DAYS=rec.processedData.period?.days||1;
+ const metrics=["customers","consumption","income","collection","debtEnd","idxCollection","idxCycle","perConsumption","perIncome","perCollection","perDebt"];
+ const out=["گزارش مدیریتی استان فارس:"];
+ for(const id of metrics)out.push(BASE_LABELS[id]||META[id]?.label+": "+fmtBase(calc(rows,id),id));
+ const fin=analyzeFinance(rows,{days:Number(rec.processedData.period?.days)||1,tag:rec.version||""});
+ if(fin.errors?.length)out.push("تحلیل مالی تکمیلی به‌دلیل خطای موتور کامل نشد.");
+ else{
+  const v=buildFinView(fin,{});
+  out.push("تحلیل مالی: "+fmtFa(v.counts?.any||0)+" مورد دارای هشدار از "+fmtFa(v.scopeCount||0)+" ترکیب امور/شهر/کاربری؛ "+fmtFa(v.counts?.good||0)+" مورد با عملکرد مطلوب.");
+  if(v.causes?.length)out.push("علت‌های پرتکرار: "+v.causes.slice(0,5).map(x=>x.label+" ("+fmtFa(x.n)+")").join("، "));
+  if(v.top?.length){out.push("اولویت‌های بررسی:");v.top.slice(0,7).forEach((x,i)=>out.push((i+1)+") "+x.area+" / "+x.city+" / "+x.usage+" — "+(x.text||"نیازمند بررسی")));}
+ }
+ out.push("این گزارش تشخیصی است؛ برای تصمیم اجرایی باید کیفیت داده، گروه مقایسه و آستانه‌های تنظیم‌شده نیز بررسی شود.");
+ return out.join("\n");
+}
+
 function detectTariffScenario(q,model){
  const m=q.match(/(\d+(?:\.\d+)?)\s*(?:درصد|٪|%)/);
  if(!m||!contains(q,["تعرفه","افزایش نرخ","افزایش تعرفه"]))return null;
@@ -339,17 +435,23 @@ export function initSmartAgent(){
    const monthNames=["","فروردین","اردیبهشت","خرداد","تیر","مرداد","شهریور","مهر","آبان","آذر","دی","بهمن","اسفند"];
    const canonical=[metricWords[localMetric]||metricWords[intent.metric]||"",question,intent.office?("امور "+String(intent.office).replace(/^امور\\s*/,"")):"",intent.city?("شهر "+intent.city):"",intent.usage?("کاربری "+intent.usage):"",intent.settlement==="rural"?"روستاها":intent.settlement==="urban"?"شهرها":"",intent.year?String(intent.year):"",intent.month?monthNames[Number(intent.month)]:"",intent.comparison_year?("مقایسه با سال "+intent.comparison_year):"",intent.task==="monthly"?"ماهانه":intent.task==="forecast"?"پیش‌بینی":""].filter(Boolean).join(" ");
    const wantsForecast=contains(normalize(question),["پیش‌بینی","پیش بینی","تا پایان سال","پایان سال"])||intent.task==="forecast";
-   /* پرسش عددی «سرانه مصرف» باید به محاسبهٔ سرانه برسد؛ تحلیل ناهنجاری فقط با درخواست صریح تحلیل/هشدار اجرا می‌شود. */
+   const wantsOverview=contains(qNorm,["تحلیل جامع استان","وضعیت استان","گزارش مدیریتی استان","تحلیل استان"]);
+   const wantsRanking=contains(qNorm,["رتبه‌بندی","رتبه بندی","رتبه امور","رتبه شهر","رتبه کاربری","بهترین امور","ضعیف‌ترین امور","ضعیف ترین امور","بالاترین","بیشترین امور","کمترین امور"]);
+   const wantsAlerts=contains(qNorm,["هشدارهای مدیریتی","هشدار مالی","مشکلات مالی","مشکلات وصول","تحلیل بدهی","تحلیل مالی","علت مشکلات بدهی"]);
+   /* پرسش عددی سرانه فقط محاسبه می‌شود؛ تحلیل مصرف و تحلیل مالی دو موتور مستقل دارند. */
    const wantsAnomaly=(contains(qNorm,["مشکلات مصرف","مشکل مصرف","تحلیل مصرف","ناهنجاری مصرف","صفرمصرف","سرانه بالا","تمرکز مصرف"])||(descriptiveQuestion&&localMetric==="consumption"))&&!wantsForecast;
-   const useTrend=!wantsAnomaly&&!cycleMetric&&(intent.dataset==="trend"||wantsForecast);
+   const useTrend=!wantsAnomaly&&!wantsOverview&&!wantsRanking&&!wantsAlerts&&!cycleMetric&&(intent.dataset==="trend"||wantsForecast);
    if(intent.task==="compare"&&(!intent.comparison_year||!intent.year))throw new Error("سال جاری یا سال مقایسه از سؤال استخراج نشد؛ هر دو سال را مشخص کنید.");
    const rec=await loadRecord(useTrend?"trend":"main");
    const resolvedIntent={...intent,metric:localMetric||intent.metric};
-   const answer=wantsAnomaly?answerAnomaly(qNorm,rec):(useTrend?answerTrend(normalize(canonical),rec,resolvedIntent):answerBase(qNorm,rec,resolvedIntent));
+   const answer=wantsOverview?answerProvinceOverview(rec):wantsRanking?answerRanking(qNorm,rec,resolvedIntent):wantsAlerts?answerFinanceAnalysis(qNorm,rec):wantsAnomaly?answerAnomaly(qNorm,rec):(descriptiveQuestion&&localMetric&&localMetric!=="consumption"&&!wantsForecast?answerFinanceAnalysis(qNorm,rec):(useTrend?answerTrend(normalize(canonical),rec,resolvedIntent):answerBase(qNorm,rec,resolvedIntent)));
    renderAnswer(pending.querySelector(".abfa-agent-message-body"),answer);
    const actions=document.createElement("div");actions.className="abfa-agent-message-actions";
    const replyBtn=document.createElement("button");replyBtn.type="button";replyBtn.textContent="پاسخ";replyBtn.addEventListener("click",()=>setReply({question:contextualQuestion,answer,intent,dataset:useTrend?"trend":"main"}));actions.appendChild(replyBtn);
-   const speakBtn=document.createElement("button");speakBtn.type="button";speakBtn.textContent="🔊";speakBtn.title="شنیدن پاسخ";speakBtn.addEventListener("click",()=>speak(answer));actions.appendChild(speakBtn);pending.appendChild(actions);
+   const speakBtn=document.createElement("button");speakBtn.type="button";speakBtn.textContent="🔊";speakBtn.title="شنیدن پاسخ";speakBtn.addEventListener("click",()=>speak(answer));actions.appendChild(speakBtn);
+   /* گزارش‌های تحلیلی را می‌توان از پنجره چاپ مرورگر به PDF ذخیره کرد؛ فایل داده‌ای به سرور ارسال نمی‌شود. */
+   if(answer.length>260){const printBtn=document.createElement("button");printBtn.type="button";printBtn.textContent="چاپ / PDF";printBtn.addEventListener("click",()=>{const w=window.open("","_blank");if(!w){status.textContent="مرورگر پنجره چاپ را مسدود کرد؛ اجازه بازشدن پنجره را فعال کنید.";return;}const safe=String(answer).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/\*\*(.*?)\*\*/g,"<strong>$1</strong>").replace(/\n/g,"<br>");w.document.write("<!doctype html><html lang='fa' dir='rtl'><meta charset='utf-8'><title>گزارش آبفا</title><style>body{font-family:Tahoma,sans-serif;line-height:2.1;padding:28px;color:#17211e}h2{font-size:18px;border-bottom:1px solid #bbb;padding-bottom:12px}.body{font-size:13px}</style><h2>گزارش تحلیلی آبفا</h2><div class='body'>"+safe+"</div><script>window.onload=()=>window.print()<\/script></html>");w.document.close();});actions.appendChild(printBtn);}
+   pending.appendChild(actions);
    status.textContent="";
   }catch(err){pending.querySelector(".abfa-agent-message-body").textContent=err.message||"پاسخ آماده نشد.";status.textContent="";}
   finally{send.disabled=false;}
