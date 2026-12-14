@@ -36,6 +36,18 @@ const TREND_KEYS=[
  {id:"tax",words:["مالیات"]},{id:"other",words:["سایر درآمد"]}
 ];
 function contains(q,words){return words.some(w=>q.includes(normalize(w)));}
+/* فرهنگ مترادف‌های محاوره‌ای آبفا؛ فقط متن سؤال را استاندارد می‌کند و به داده/فرمول دست نمی‌زند. */
+function canonicalizeQuestion(value){
+ let q=normalize(value);
+ const aliases=[
+  ["درصد جذب وصول","درصد وصول"],["نرخ جذب وصول","درصد وصول"],["نرخ جذب","درصد وصول"],["درصد وصولی","درصد وصول"],
+  ["دوره گردش مطالبات","دوره وصول مطالبات"],["مدت گردش مطالبات","دوره وصول مطالبات"],["مدت زمان وصول","دوره وصول مطالبات"],
+  ["میزان مصرف","مصرف"],["حجم مصرف","مصرف"],["آب مصرفی","مصرف"],["میزان فروش","درآمد"],["فروش آب","درآمد"],
+  ["مشترکین","مشترک"]
+ ];
+ for(const [from,to] of aliases)q=q.split(normalize(from)).join(normalize(to));
+ return q;
+}
 /* دوره وصول باید قبل از کلیدواژه عمومی «وصول» تشخیص داده شود؛ این شاخص متعلق به گزارش پایه ۱۵۲۰ است. */
 function detectCycleMetric(q){
  const aliases=["دوره وصول مطالبات","متوسط دوره وصول مطالبات","میانگین دوره وصول مطالبات","متوسط دوره وصول","میانگین دوره وصول","دوره وصول","مدت وصول مطالبات","مدت زمان وصول مطالبات","چند روز طول میکشد مطالبات وصول شود","چند روز طول می کشد مطالبات وصول شود","dso"];
@@ -272,6 +284,38 @@ function answerProvinceOverview(rec){
  return out.join("\n");
 }
 
+/* تحلیل چندشاخصی برای هر محدوده؛ محاسبات از موتورهای قطعی موجود انجام می‌شود و امتیاز مرکب ساخته نمی‌شود. */
+function answerMultiMetric(q,rec){
+ const rows=scopeRows(rec.processedData.rows||[],{armed:ARMED_DEFAULT,settlement:"all"});
+ const scope=detectBaseScope(rows,q);
+ if(scope.clarification)return scope.clarification;
+ if(!scope.rows.length)return "برای محدوده موردنظر داده‌ای در گزارش ۱۵۲۰ پیدا نشد.";
+ window.__REPORT_MONTHS=rec.processedData.period?.months||1;
+ window.__REPORT_DAYS=rec.processedData.period?.days||1;
+ const ids=["customers","consumption","income","collection","idxCollection","idxCycle","debtEnd","perConsumption","perIncome","perCollection","perDebt"];
+ const out=["ارزیابی چندشاخصی "+scope.label+":","شاخص‌های محاسبه‌شده:"];
+ for(const id of ids)out.push("• "+BASE_LABELS[id]+": "+fmtBase(calc(scope.rows,id),id));
+ const fin=analyzeFinance(rows,{days:Number(rec.processedData.period?.days)||1,tag:rec.version||""});
+ if(fin.errors?.length)out.push("تحلیل هشدارهای مالی تکمیل نشد؛ موتور مالی خطا گزارش کرد.");
+ else{
+  const area=["area","city","usage"].includes(scope.level)?(scope.rows[0]?.area||""):"";
+  const city=scope.level==="city"?(scope.rows[0]?.city||""):"";
+  const usage=scope.level==="usage"?(scope.rows[0]?.usage||""):"";
+  const view=buildFinView(fin,{area,city,usage}),c=view.counts||{},sev=c.sev||{};
+  out.push("هشدارهای مالی: "+fmtFa(c.any||0)+" مورد از "+fmtFa(view.scopeCount||0)+" مورد؛ مهم "+fmtFa(sev[3]||0)+"؛ هشدار "+fmtFa(sev[2]||0)+"؛ قابل‌توجه "+fmtFa(sev[1]||0)+".");
+  if(view.causes?.length)out.push("علت‌های پرتکرار ثبت‌شده: "+view.causes.slice(0,3).map(x=>x.label+" ("+fmtFa(x.n)+")").join("، ")+".");
+  if(view.top?.length)out.push("اولویت بررسی: "+view.top.slice(0,5).map(x=>x.city+" / "+x.usage+" — "+(x.text||"نیازمند بررسی")).join("؛ ")+".");
+ }
+ // موتور ناهنجاری با کل جامعه مرجع اجرا می‌شود؛ سپس فقط رکوردهای محدوده انتخابی نمایش داده می‌شوند.
+ const keys=new Set(scope.rows.map(r=>[r.area,r.city,r.usage].join("\u0000")));
+ const anomaly=analyzeAnomalies(rows);
+ const selected=(anomaly.records||[]).filter(r=>keys.has([r.area,r.city,r.usage].join("\u0000")));
+ const anomalyCount=selected.filter(r=>r.affairsAnalysis?.alertTypes?.length||r.status==="invalid"||r.status==="partial").length;
+ out.push("رکوردهای دارای هشدار آماری مصرف/کیفیت داده: "+fmtFa(anomalyCount)+".");
+ out.push("این گزارش امتیاز کلی یا رتبه مرکب تولید نمی‌کند؛ برای چنین امتیازی باید وزن شاخص‌ها رسماً تعیین شود. هشدارها نیز اثبات علت یا تخلف نیستند.");
+ return out.join("\n");
+}
+
 function detectTariffScenario(q,model){
  const m=q.match(/(\d+(?:\.\d+)?)\s*(?:درصد|٪|%)/);
  if(!m||!contains(q,["تعرفه","افزایش نرخ","افزایش تعرفه"]))return null;
@@ -408,6 +452,43 @@ function answerTrend(q,rec,intent){
  }
  return out;
 }
+function intentDescription(q,rec,intent,useTrend,metric){
+ const metricName=BASE_LABELS[metric]||TREND_METRICS[metric]?.t||BASE_LABELS[intent?.metric]||TREND_METRICS[intent?.metric]?.t||"شاخص در حال تشخیص";
+ const parts=["شاخص: "+metricName];
+ if(useTrend){
+  const model=prepare(rec.processedData),scope=detectTrendScope(model,q),time=detectTime(model,q);
+  parts.push("محدوده: "+(scope.error||scope.label||"کل استان"));
+  if(time.year)parts.push("سال: "+(time.endYear?time.year+" تا "+time.endYear:time.year));
+  if(time.month)parts.push("ماه: "+MONTHS[time.month-1]);
+  if(scope.armedOnly)parts.push("فیلتر: نیروهای مسلح");
+ }else{
+  const scope=detectBaseScope(rec.processedData.rows||[],q);
+  parts.push("محدوده: "+(scope.clarification||scope.label||"نیازمند تعیین محدوده"));
+ }
+ if(intent?.usage)parts.push("کاربری: "+intent.usage);
+ if(intent?.settlement==="rural")parts.push("نوع سکونت: روستا");
+ if(intent?.settlement==="urban")parts.push("نوع سکونت: شهر");
+ if(intent?.task==="forecast")parts.push("درخواست: پیش‌بینی");
+ if(intent?.comparison_year)parts.push("سال مقایسه: "+intent.comparison_year);
+ return "برداشت دستیار — "+parts.join(" | ");
+}
+function addIntentPreview(message,summary,question,input,status){
+ const preview=document.createElement("div");preview.className="abfa-agent-intent";preview.textContent=summary;
+ const edit=document.createElement("button");edit.type="button";edit.textContent="اصلاح سؤال";
+ edit.addEventListener("click",()=>{input.value=question;input.focus();status.textContent="سؤال را اصلاح کنید و دوباره ارسال کنید؛ محاسبه قبلی تغییر نمی‌کند.";});
+ preview.appendChild(edit);message.insertBefore(preview,message.firstChild);
+}
+function readAgentFeedback(){
+ try{const x=JSON.parse(localStorage.getItem("abfaAgentFeedbackV1")||"[]");return Array.isArray(x)?x:[];}catch{return [];}
+}
+function saveAgentFeedback(item){
+ try{const rows=readAgentFeedback();rows.push(item);localStorage.setItem("abfaAgentFeedbackV1",JSON.stringify(rows.slice(-200)));return true;}catch{return false;}
+}
+function exportAgentFeedback(){
+ const rows=readAgentFeedback();if(!rows.length)return false;
+ const blob=new Blob([JSON.stringify(rows,null,2)],{type:"application/json;charset=utf-8"});
+ const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="abfa-agent-feedback.json";a.click();URL.revokeObjectURL(url);return true;
+}
 function renderAnswer(el,text){
  const safe=String(text).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/\*\*(.*?)\*\*/g,"<strong>$1</strong>").replace(/\n/g,"<br>");
  el.innerHTML=safe;
@@ -431,7 +512,7 @@ export function initSmartAgent(){
  root.innerHTML=`
  <button type="button" class="abfa-agent-fab" id="abfaAgentOpen" aria-label="باز کردن دستیار هوشمند" title="دستیار هوشمند"><span aria-hidden="true">✦</span><span class="abfa-agent-fab-label">دستیار</span></button>
  <section class="abfa-agent-panel" id="abfaAgentPanel" role="dialog" aria-modal="false" aria-labelledby="abfaAgentTitle" hidden>
- <header class="abfa-agent-head"><div class="abfa-agent-brand"><span class="abfa-agent-avatar">✦</span><div><strong id="abfaAgentTitle">دستیار آبفا</strong><small>آنلاین · آماده پاسخ‌گویی</small></div></div><div class="abfa-agent-head-actions"><button type="button" id="abfaAgentMenuBtn" aria-label="منوی گفتگو" title="منو">⋮</button><button type="button" id="abfaAgentClose" aria-label="بستن">×</button></div><div class="abfa-agent-menu" id="abfaAgentMenu" hidden><button type="button" id="abfaAgentNew">گفت‌وگوی جدید</button><button type="button" id="abfaAgentClear">پاک‌کردن گفتگو</button></div></header>
+ <header class="abfa-agent-head"><div class="abfa-agent-brand"><span class="abfa-agent-avatar">✦</span><div><strong id="abfaAgentTitle">دستیار آبفا</strong><small>آنلاین · آماده پاسخ‌گویی</small></div></div><div class="abfa-agent-head-actions"><button type="button" id="abfaAgentMenuBtn" aria-label="منوی گفتگو" title="منو">⋮</button><button type="button" id="abfaAgentClose" aria-label="بستن">×</button></div><div class="abfa-agent-menu" id="abfaAgentMenu" hidden><button type="button" id="abfaAgentNew">گفت‌وگوی جدید</button><button type="button" id="abfaAgentClear">پاک‌کردن گفتگو</button><button type="button" id="abfaAgentExportFeedback">دریافت بازخوردها</button></div></header>
  <div class="abfa-agent-messages" id="abfaAgentMessages" aria-live="polite"><div class="abfa-agent-message assistant">سلام. از آمار شاخص‌ها و سرانه‌ها در امور و شهرها بپرسید؛ پیش‌بینی‌ها و علت‌های احتمالی را هم بررسی کنید.</div></div>
  <div class="abfa-agent-reply-preview" id="abfaAgentReplyPreview" hidden><div><small>پاسخ به پیام</small><span id="abfaAgentReplyText"></span></div><button type="button" id="abfaAgentReplyCancel" aria-label="لغو پاسخ">×</button></div>
  <form class="abfa-agent-form" id="abfaAgentForm"><textarea id="abfaAgentInput" rows="2" maxlength="500" placeholder="پیام بنویسید…" aria-label="متن سؤال"></textarea>
@@ -480,6 +561,7 @@ export function initSmartAgent(){
  $("#abfaAgentMenuBtn",root).addEventListener("click",()=>{menu.hidden=!menu.hidden;});
  $("#abfaAgentNew",root).addEventListener("click",()=>{clearChat();menu.hidden=true;});
  $("#abfaAgentClear",root).addEventListener("click",()=>{clearChat();menu.hidden=true;});
+ $("#abfaAgentExportFeedback",root).addEventListener("click",()=>{const ok=exportAgentFeedback();status.textContent=ok?"فایل بازخوردهای ذخیره‌شده آماده شد.":"بازخوردی برای دریافت ثبت نشده است.";menu.hidden=true;});
  $("#abfaAgentReplyCancel",root).addEventListener("click",()=>setReply(null));
  open.addEventListener("click",()=>{panel.hidden=false;open.hidden=true;open.classList.remove("has-alert");open.title="دستیار هوشمند";input.focus();});
  close.addEventListener("click",()=>{panel.hidden=true;open.hidden=false;stopListening($("#abfaAgentMic",root));});
@@ -492,13 +574,13 @@ export function initSmartAgent(){
   add("user",question);
   const pending=add("assistant","در حال بررسی…"),send=$("#abfaAgentSend",root);send.disabled=true;
   try{
-   const qNorm=normalize(question);
+   const qNorm=canonicalizeQuestion(question);
    const greeting=contains(qNorm,["سلام","درود","وقت بخیر"]);
-   const domainTerms=["آبفا","آب","مصرف","درآمد","فروش","وصول","بدهی","مطالبات","مشترک","سرانه","شاخص","امور","شهر","بخش","کاربری","تعرفه","پیش‌بینی","پیش بینی","روند","دوره وصول","درصد وصول","کنتور","فاضلاب","استان","گزارش مدیریتی","تحلیل جامع","وضعیت","رتبه‌بندی","رتبه بندی","هشدار","عملکرد","مقایسه","آمار"];
+   const domainTerms=["آبفا","آب","مصرف","درآمد","فروش","وصول","بدهی","مطالبات","مشترک","سرانه","شاخص","امور","شهر","بخش","کاربری","تعرفه","پیش‌بینی","پیش بینی","روند","دوره وصول","درصد وصول","کنتور","فاضلاب","استان","گزارش مدیریتی","تحلیل جامع","تحلیل","چندشاخصی","وضعیت","رتبه‌بندی","رتبه بندی","هشدار","عملکرد","مقایسه","آمار"];
    if(greeting&&!contains(qNorm,domainTerms))throw new Error("سلام. درباره آمار، شاخص‌ها، سرانه‌ها، عملکرد امور و شهرها، تحلیل و پیش‌بینی آبفا سؤال کنید.");
    if(!contains(qNorm,domainTerms))throw new Error("این پرسش خارج از حوزه دستیار آبفا است. من فقط درباره آمار، شاخص‌ها، سرانه‌ها، تحلیل و پیش‌بینی اطلاعات آبفا پاسخ می‌دهم.");
    /* اگر سرویس تشخیص intent در دسترس نبود، پرسش‌های روشن با تشخیص قطعی محلی ادامه می‌یابند؛ پاسخ عددی همچنان فقط از موتورهای داده ساخته می‌شود. */
-   let intent={};
+   let intent={},localMetric=detectCycleMetric(qNorm)||detectBaseMetric(qNorm)||detectTrendMetric(qNorm);
    try{const parsed=await parseAgentQuestion(contextualQuestion);intent=parsed.intent||{};}
    catch(parseError){
     const clearlyLocal=!!localMetric||contains(qNorm,["تحلیل جامع استان","وضعیت استان","گزارش مدیریتی استان","تحلیل استان","هشدارهای مدیریتی","هشدار مالی","تعرفه","افزایش نرخ","افزایش تعرفه"]);
@@ -512,9 +594,10 @@ export function initSmartAgent(){
    const cycleMetric=detectCycleMetric(qNorm);
    const hasYearMention=/(?:^|\D)(?:14\d{2}|[۳-۴]\d{2}|[34]\d{2})(?=\D|$)/.test(qNorm);
    const asksTrend=intent.dataset==="trend"||hasYearMention||contains(qNorm,["روند","ماهانه","پیش‌بینی","پیش بینی","تا پایان سال","پایان سال","مقایسه"]);
-   const localMetric=cycleMetric||(asksTrend?(detectTrendMetric(qNorm)||detectBaseMetric(qNorm)):(detectBaseMetric(qNorm)||detectTrendMetric(qNorm)));
-   if(descriptiveQuestion&&!localMetric&&!contains(qNorm,["تحلیل جامع استان","وضعیت استان","گزارش مدیریتی استان","تحلیل استان","هشدار مالی","تحلیل مالی","مشکلات مالی"]))throw new Error("برای تحلیل، شاخص موردنظر مشخص نیست. منظورتان مشکلات مصرف، درصد وصول، دوره وصول مطالبات یا بدهی است؟");
-   if(intent.metric==="unknown"&&!descriptiveQuestion&&!localMetric&&!contains(qNorm,["هشدارهای مدیریتی","هشدار مالی","تعرفه","افزایش نرخ","افزایش تعرفه"]))throw new Error("شاخص سؤال مشخص نشد. منظور شما کدام شاخص است؟ برای مثال مصرف، درصد وصول، دوره وصول یا سرانه مصرف.");
+   localMetric=cycleMetric||(asksTrend?(detectTrendMetric(qNorm)||detectBaseMetric(qNorm)):(detectBaseMetric(qNorm)||detectTrendMetric(qNorm)));
+   const wantsMultiMetric=contains(qNorm,["تحلیل ترکیبی","تحلیل چندشاخصی","تحلیل چند شاخصی","چندشاخصی","چند شاخص","وضعیت کلی","ارزیابی کلی"]);
+   if(descriptiveQuestion&&!localMetric&&!wantsMultiMetric&&!contains(qNorm,["تحلیل جامع استان","وضعیت استان","گزارش مدیریتی استان","تحلیل استان","هشدار مالی","تحلیل مالی","مشکلات مالی"]))throw new Error("برای تحلیل، شاخص موردنظر مشخص نیست. منظورتان مشکلات مصرف، درصد وصول، دوره وصول مطالبات یا بدهی است؟");
+   if(intent.metric==="unknown"&&!descriptiveQuestion&&!wantsMultiMetric&&!localMetric&&!contains(qNorm,["هشدارهای مدیریتی","هشدار مالی","تعرفه","افزایش نرخ","افزایش تعرفه"]))throw new Error("شاخص سؤال مشخص نشد. منظور شما کدام شاخص است؟ برای مثال مصرف، درصد وصول، دوره وصول یا سرانه مصرف.");
    if(descriptiveQuestion&&contains(qNorm,["وصول"])&&!contains(qNorm,["درصد وصول","دوره وصول","مبلغ وصول","وصولی"]))throw new Error("برای بررسی مشکلات وصول، منظورتان کدام مورد است: درصد وصول، دوره وصول مطالبات یا مبلغ وصول؟");
    const metricWords={customers:"تعداد مشترک",consumption:"مصرف",income:"درآمد",collection:"وصول",ratio:"درصد وصول",idxCollection:"درصد وصول",idxCycle:"دوره وصول مطالبات",debtRisk:"شاخص ریسک بدهی",debtGrowth:"درصد رشد بدهی",idxPrice:"قیمت هر مترمکعب",perCollection:"سرانه وصول",perIncome:"سرانه درآمد",perConsumption:"سرانه مصرف",perDebt:"سرانه بدهی",debtStart:"بدهی ابتدای دوره",debtEnd:"مانده بدهی",water:"آب بها",sewage:"فاضلاب بها",excess:"مازاد ظرفیت",hot:"فصل گرم",tax:"مالیات",other:"سایر درآمد"};
    const monthNames=["","فروردین","اردیبهشت","خرداد","تیر","مرداد","شهریور","مهر","آبان","آذر","دی","بهمن","اسفند"];
@@ -526,12 +609,15 @@ export function initSmartAgent(){
    const wantsAlerts=contains(qNorm,["هشدارهای مدیریتی","هشدار مالی","مشکلات مالی","مشکلات وصول","تحلیل بدهی","تحلیل مالی","علت مشکلات بدهی"]);
    /* پرسش عددی سرانه فقط محاسبه می‌شود؛ تحلیل مصرف و تحلیل مالی دو موتور مستقل دارند. */
    const wantsAnomaly=(contains(qNorm,["مشکلات مصرف","مشکل مصرف","تحلیل مصرف","ناهنجاری مصرف","صفرمصرف","سرانه بالا","تمرکز مصرف"])||(descriptiveQuestion&&localMetric==="consumption"))&&!wantsForecast;
-   const useTrend=!wantsAnomaly&&!wantsOverview&&!wantsRanking&&!wantsAlerts&&!cycleMetric&&(intent.dataset==="trend"||asksTrend||wantsForecast||wantsTariffScenario);
+   const useTrend=!wantsAnomaly&&!wantsOverview&&!wantsMultiMetric&&!wantsRanking&&!wantsAlerts&&!cycleMetric&&(intent.dataset==="trend"||asksTrend||wantsForecast||wantsTariffScenario);
    const explicitYearRange=/(?:14\d{2}|[34]\d{2})\s*(?:تا|الی|–|-)\s*(?:14\d{2}|[34]\d{2})/.test(qNorm);
    if(intent.task==="compare"&&(!intent.comparison_year||!intent.year)&&!explicitYearRange)throw new Error("سال جاری یا سال مقایسه از سؤال استخراج نشد؛ هر دو سال را مشخص کنید.");
    const rec=await loadRecord(useTrend?"trend":"main");
    const resolvedIntent={...intent,metric:localMetric||intent.metric};
-   const answer=wantsOverview?answerProvinceOverview(rec):wantsRanking?answerRanking(qNorm,rec,resolvedIntent):wantsAlerts?answerFinanceAnalysis(qNorm,rec):wantsAnomaly?answerAnomaly(qNorm,rec):(descriptiveQuestion&&localMetric&&localMetric!=="consumption"&&!wantsForecast?answerFinanceAnalysis(qNorm,rec):(useTrend?answerTrend(normalize(canonical),rec,resolvedIntent):answerBase(qNorm,rec,resolvedIntent)));
+   const summary=intentDescription(qNorm,rec,resolvedIntent,useTrend,localMetric);
+   addIntentPreview(pending,summary,question,input,status);
+   await new Promise(resolve=>requestAnimationFrame(resolve));
+   const answer=wantsOverview?answerProvinceOverview(rec):wantsMultiMetric?answerMultiMetric(qNorm,rec):wantsRanking?answerRanking(qNorm,rec,resolvedIntent):wantsAlerts?answerFinanceAnalysis(qNorm,rec):wantsAnomaly?answerAnomaly(qNorm,rec):(descriptiveQuestion&&localMetric&&localMetric!=="consumption"&&!wantsForecast?answerFinanceAnalysis(qNorm,rec):(useTrend?answerTrend(canonicalizeQuestion(canonical),rec,resolvedIntent):answerBase(qNorm,rec,resolvedIntent)));
    renderAnswer(pending.querySelector(".abfa-agent-message-body"),answer);
    const actions=document.createElement("div");actions.className="abfa-agent-message-actions";
    const replyBtn=document.createElement("button");replyBtn.type="button";replyBtn.textContent="پاسخ";replyBtn.addEventListener("click",()=>setReply({question:contextualQuestion,answer,intent,dataset:useTrend?"trend":"main"}));actions.appendChild(replyBtn);
@@ -540,6 +626,17 @@ export function initSmartAgent(){
    if(answer.length>260){const printBtn=document.createElement("button");printBtn.type="button";printBtn.textContent="چاپ / PDF";printBtn.addEventListener("click",()=>{const w=window.open("","_blank");if(!w){status.textContent="مرورگر پنجره چاپ را مسدود کرد؛ اجازه بازشدن پنجره را فعال کنید.";return;}const safe=String(answer).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/\*\*(.*?)\*\*/g,"<strong>$1</strong>").replace(/\n/g,"<br>");w.document.write("<!doctype html><html lang='fa' dir='rtl'><meta charset='utf-8'><title>گزارش آبفا</title><style>body{font-family:Tahoma,sans-serif;line-height:2.1;padding:28px;color:#17211e}h2{font-size:18px;border-bottom:1px solid #bbb;padding-bottom:12px}.body{font-size:13px}</style><h2>گزارش تحلیلی آبفا</h2><div class='body'>"+safe+"</div><script>window.onload=()=>window.print()<\/script></html>");w.document.close();});actions.appendChild(printBtn);}
    if(answer.length>260){const csvBtn=document.createElement("button");csvBtn.type="button";csvBtn.textContent="خروجی Excel";csvBtn.addEventListener("click",()=>{const lines=String(answer).split(/\r?\n/);const csv="\uFEFF"+"\"ردیف\",\"متن گزارش\"\r\n"+lines.map((line,i)=>"\""+(i+1)+"\",\""+line.replace(/"/g,'""')+"\"").join("\r\n");const blob=new Blob([csv],{type:"text/csv;charset=utf-8"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="گزارش-تحلیلی-آبفا.csv";a.click();URL.revokeObjectURL(url);});actions.appendChild(csvBtn);}
    pending.appendChild(actions);
+   const feedback=document.createElement("div");feedback.className="abfa-agent-feedback";
+   [["up","مفید بود"],["down","اشتباه بود"]].forEach(([vote,label])=>{
+    const b=document.createElement("button");b.type="button";b.textContent=label;
+    b.addEventListener("click",()=>{
+     const ok=saveAgentFeedback({at:new Date().toISOString(),vote,question,answer:String(answer).slice(0,3000),dataset:useTrend?"trend":"main",metric:localMetric||intent.metric||"",scope:summary.slice(0,500)});
+     feedback.querySelectorAll("button").forEach(x=>x.disabled=true);
+     status.textContent=ok?"بازخورد روی همین دستگاه ذخیره شد؛ برای بررسی و بهبود بعدی می‌توانید آن را از منوی گفتگو دریافت کنید.":"ذخیره بازخورد در این مرورگر ممکن نشد.";
+    });
+    feedback.appendChild(b);
+   });
+   pending.appendChild(feedback);
    status.textContent="";
   }catch(err){pending.querySelector(".abfa-agent-message-body").textContent=err.message||"پاسخ آماده نشد.";status.textContent="";}
   finally{send.disabled=false;}
