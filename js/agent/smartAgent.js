@@ -35,7 +35,16 @@ const TREND_KEYS=[
  {id:"tax",words:["مالیات"]},{id:"other",words:["سایر درآمد"]}
 ];
 function contains(q,words){return words.some(w=>q.includes(normalize(w)));}
-function detectBaseMetric(q){for(const x of BASE_METRICS)if(contains(q,x.words))return x.id;return "";}
+/* دوره وصول باید قبل از کلیدواژه عمومی «وصول» تشخیص داده شود؛ این شاخص متعلق به گزارش پایه ۱۵۲۰ است. */
+function detectCycleMetric(q){
+ const aliases=["دوره وصول مطالبات","متوسط دوره وصول مطالبات","میانگین دوره وصول مطالبات","متوسط دوره وصول","میانگین دوره وصول","دوره وصول","مدت وصول مطالبات","مدت زمان وصول مطالبات","چند روز طول میکشد مطالبات وصول شود","چند روز طول می کشد مطالبات وصول شود","dso"];
+ return contains(q,aliases)?"idxCycle":"";
+}
+function detectBaseMetric(q){
+ const cycle=detectCycleMetric(q);if(cycle)return cycle;
+ for(const x of BASE_METRICS)if(contains(q,x.words))return x.id;
+ return "";
+}
 function detectTrendMetric(q){
  // درصد وصول باید پیش از «وصول» و درآمد خالص پیش از «درآمد» شناسایی شود.
  const priority=["ratio","income","collection","consumption","water","sewage","excess","hot","tax","other"];
@@ -312,7 +321,10 @@ export function initSmartAgent(){
    if(!contains(qNorm,domainTerms))throw new Error("این پرسش خارج از حوزه دستیار آبفا است. من فقط درباره آمار، شاخص‌ها، سرانه‌ها، تحلیل و پیش‌بینی اطلاعات آبفا پاسخ می‌دهم.");
    const parsed=await parseAgentQuestion(contextualQuestion),intent=parsed.intent||{};
    const descriptiveQuestion=contains(qNorm,["مشکل","مشکلات","تحلیل","علت","چرا","ناهنجاری","غیرعادی","بررسی کن"])&&!contains(qNorm,["روند","پیش‌بینی","پیش بینی"]);
-   const localMetric=detectTrendMetric(qNorm)||detectBaseMetric(qNorm);
+   // تشخیص دوره وصول بر کلیدواژه عمومی «وصول» و حتی برچسب اشتباه مدل اولویت دارد.
+   const cycleMetric=detectCycleMetric(qNorm);
+   const asksTrend=intent.dataset==="trend"||contains(qNorm,["روند","ماهانه","پیش‌بینی","پیش بینی","تا پایان سال","پایان سال","مقایسه"]);
+   const localMetric=cycleMetric||(asksTrend?(detectTrendMetric(qNorm)||detectBaseMetric(qNorm)):(detectBaseMetric(qNorm)||detectTrendMetric(qNorm)));
    if(descriptiveQuestion&&!localMetric)throw new Error("برای تحلیل، شاخص موردنظر مشخص نیست. منظورتان مشکلات مصرف، درصد وصول، دوره وصول مطالبات یا بدهی است؟");
    if(intent.metric==="unknown"&&!descriptiveQuestion&&!localMetric)throw new Error("شاخص سؤال مشخص نشد. منظور شما کدام شاخص است؟ برای مثال مصرف، درصد وصول، دوره وصول یا سرانه مصرف.");
    if(descriptiveQuestion&&contains(qNorm,["وصول"])&&!contains(qNorm,["درصد وصول","دوره وصول","مبلغ وصول","وصولی"]))throw new Error("برای بررسی مشکلات وصول، منظورتان کدام مورد است: درصد وصول، دوره وصول مطالبات یا مبلغ وصول؟");
@@ -321,7 +333,7 @@ export function initSmartAgent(){
    const canonical=[metricWords[localMetric]||metricWords[intent.metric]||"",question,intent.office?("امور "+String(intent.office).replace(/^امور\\s*/,"")):"",intent.city?("شهر "+intent.city):"",intent.usage?("کاربری "+intent.usage):"",intent.settlement==="rural"?"روستاها":intent.settlement==="urban"?"شهرها":"",intent.year?String(intent.year):"",intent.month?monthNames[Number(intent.month)]:"",intent.comparison_year?("مقایسه با سال "+intent.comparison_year):"",intent.task==="monthly"?"ماهانه":intent.task==="forecast"?"پیش‌بینی":""].filter(Boolean).join(" ");
    const wantsForecast=contains(normalize(question),["پیش‌بینی","پیش بینی","تا پایان سال","پایان سال"])||intent.task==="forecast";
    const wantsAnomaly=(contains(qNorm,["مشکلات مصرف","مشکل مصرف","تحلیل مصرف","ناهنجاری مصرف","صفرمصرف","سرانه بالا","سرانه مصرف","تمرکز مصرف"])||(descriptiveQuestion&&(localMetric==="consumption"||localMetric==="perConsumption")))&&!wantsForecast;
-   const useTrend=!wantsAnomaly&&(intent.dataset==="trend"||wantsForecast);
+   const useTrend=!wantsAnomaly&&!cycleMetric&&(intent.dataset==="trend"||wantsForecast);
    if(intent.task==="compare"&&(!intent.comparison_year||!intent.year))throw new Error("سال جاری یا سال مقایسه از سؤال استخراج نشد؛ هر دو سال را مشخص کنید.");
    const rec=await loadRecord(useTrend?"trend":"main");
    const resolvedIntent={...intent,metric:localMetric||intent.metric};
