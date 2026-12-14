@@ -304,7 +304,7 @@ function answerTrend(q,rec,intent){
  const scope=detectTrendScope(model,q);if(scope.error)return scope.error;
  const filtered=filterRecs(model,{armed:"with",settlement:scope.settlement,pars:new Set(scope.pars),cities:new Set(scope.cities),bts:new Set(scope.bts)});
  if(!filtered.length)return "برای این ترکیب فیلتر در فایل ۱۵۰ داده‌ای پیدا نشد.";
- const it=sumItems(filtered,M),metric=(intent?.metric&&TREND_METRICS[intent.metric]?intent.metric:detectTrendMetric(q)),detectedTime=detectTime(model,q),tariffMention=!!detectTariffScenario(q,model),forecastQuestion=contains(q,["پیش‌بینی","پیش بینی","تا پایان سال","پایان سال"])||intent?.task==="forecast",latestYear=String(model.months.at(-1)||"").slice(0,4),time=(forecastQuestion&&(tariffMention||contains(q,["تا پایان سال","پایان سال","آخر سال"])))?{year:latestYear,month:0}:{year:intent?.year?String(intent.year):detectedTime.year,month:intent?.month||detectedTime.month};
+ const it=sumItems(filtered,M),metric=(intent?.metric&&TREND_METRICS[intent.metric]?intent.metric:detectTrendMetric(q)),detectedTime=detectTime(model,q),tariffMention=!!detectTariffScenario(q,model),forecastQuestion=contains(q,["پیش‌بینی","پیش بینی","تا پایان سال","پایان سال"])||intent?.task==="forecast"||tariffMention,latestYear=String(model.months.at(-1)||"").slice(0,4),time=(forecastQuestion&&(tariffMention||contains(q,["تا پایان سال","پایان سال","آخر سال"])))?{year:latestYear,month:0}:{year:intent?.year?String(intent.year):detectedTime.year,month:intent?.month||detectedTime.month};
  if(!metric)return "این شاخص در موتور روند فایل ۱۵۰ پشتیبانی نمی‌شود؛ برای روند، مصرف، درآمد، وصول، درصد وصول یا اجزای درآمد را بپرسید.";
  const indices=[];for(let i=0;i<M;i++){const c=String(model.months[i]);if((!time.year||c.slice(0,4)===time.year)&&(!time.month||Number(c.slice(4))===time.month))indices.push(i);}
  if(!indices.length)return "برای سال/ماه درخواستی داده‌ای در فایل ۱۵۰ وجود ندارد.";
@@ -344,7 +344,7 @@ function answerTrend(q,rec,intent){
      }
    }
  }
- const wantsForecast=contains(q,["پیش‌بینی","پیش بینی"])||intent?.task==="forecast"||contains(q,["تا پایان سال","پایان سال","آخر سال"]);
+ const wantsForecast=contains(q,["پیش‌بینی","پیش بینی"])||intent?.task==="forecast"||contains(q,["تا پایان سال","پایان سال","آخر سال"])||!!detectTariffScenario(q,model);
  if(wantsForecast){
   const tariff=detectTariffScenario(q,model),scenarioOverride=tariff?{tp:tariff.pct/100,xp:0,tf:String(tariff.year)+String(tariff.month).padStart(2,"0"),xf:"999999"}:undefined;
   const yearEndAsk=contains(q,["تا پایان سال","پایان سال","آخر سال"]),hm=q.match(/(\d+)\s*ماه/),h=Math.max(1,Math.min(12,hm?+hm[1]:3));
@@ -468,13 +468,14 @@ export function initSmartAgent(){
    const metricWords={customers:"تعداد مشترک",consumption:"مصرف",income:"درآمد",collection:"وصول",ratio:"درصد وصول",idxCollection:"درصد وصول",idxCycle:"دوره وصول مطالبات",debtRisk:"شاخص ریسک بدهی",debtGrowth:"درصد رشد بدهی",idxPrice:"قیمت هر مترمکعب",perCollection:"سرانه وصول",perIncome:"سرانه درآمد",perConsumption:"سرانه مصرف",perDebt:"سرانه بدهی",debtStart:"بدهی ابتدای دوره",debtEnd:"مانده بدهی",water:"آب بها",sewage:"فاضلاب بها",excess:"مازاد ظرفیت",hot:"فصل گرم",tax:"مالیات",other:"سایر درآمد"};
    const monthNames=["","فروردین","اردیبهشت","خرداد","تیر","مرداد","شهریور","مهر","آبان","آذر","دی","بهمن","اسفند"];
    const canonical=[metricWords[localMetric]||metricWords[intent.metric]||"",question,intent.office?("امور "+String(intent.office).replace(/^امور\\s*/,"")):"",intent.city?("شهر "+intent.city):"",intent.usage?("کاربری "+intent.usage):"",intent.settlement==="rural"?"روستاها":intent.settlement==="urban"?"شهرها":"",intent.year?String(intent.year):"",intent.month?monthNames[Number(intent.month)]:"",intent.comparison_year?("مقایسه با سال "+intent.comparison_year):"",intent.task==="monthly"?"ماهانه":intent.task==="forecast"?"پیش‌بینی":""].filter(Boolean).join(" ");
-   const wantsForecast=contains(normalize(question),["پیش‌بینی","پیش بینی","تا پایان سال","پایان سال"])||intent.task==="forecast";
+   const wantsTariffScenario=contains(qNorm,["تعرفه","افزایش نرخ","افزایش تعرفه"])&&/\d+(?:\.\d+)?\s*(?:درصد|٪|%)/.test(qNorm);
+   const wantsForecast=contains(qNorm,["پیش‌بینی","پیش بینی","تا پایان سال","پایان سال"])||intent.task==="forecast"||wantsTariffScenario;
    const wantsOverview=contains(qNorm,["تحلیل جامع استان","وضعیت استان","گزارش مدیریتی استان","تحلیل استان"]);
    const wantsRanking=contains(qNorm,["رتبه‌بندی","رتبه بندی","رتبه امور","رتبه شهر","رتبه کاربری","بهترین امور","ضعیف‌ترین امور","ضعیف ترین امور","بالاترین","بیشترین امور","کمترین امور"]);
    const wantsAlerts=contains(qNorm,["هشدارهای مدیریتی","هشدار مالی","مشکلات مالی","مشکلات وصول","تحلیل بدهی","تحلیل مالی","علت مشکلات بدهی"]);
    /* پرسش عددی سرانه فقط محاسبه می‌شود؛ تحلیل مصرف و تحلیل مالی دو موتور مستقل دارند. */
    const wantsAnomaly=(contains(qNorm,["مشکلات مصرف","مشکل مصرف","تحلیل مصرف","ناهنجاری مصرف","صفرمصرف","سرانه بالا","تمرکز مصرف"])||(descriptiveQuestion&&localMetric==="consumption"))&&!wantsForecast;
-   const useTrend=!wantsAnomaly&&!wantsOverview&&!wantsRanking&&!wantsAlerts&&!cycleMetric&&(intent.dataset==="trend"||wantsForecast);
+   const useTrend=!wantsAnomaly&&!wantsOverview&&!wantsRanking&&!wantsAlerts&&!cycleMetric&&(intent.dataset==="trend"||wantsForecast||wantsTariffScenario);
    if(intent.task==="compare"&&(!intent.comparison_year||!intent.year))throw new Error("سال جاری یا سال مقایسه از سؤال استخراج نشد؛ هر دو سال را مشخص کنید.");
    const rec=await loadRecord(useTrend?"trend":"main");
    const resolvedIntent={...intent,metric:localMetric||intent.metric};
