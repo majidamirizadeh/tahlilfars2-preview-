@@ -402,11 +402,45 @@ export function initSmartAgent(){
  const add=(kind,t)=>{const el=document.createElement("div");el.className="abfa-agent-message "+kind;const body=document.createElement("div");body.className="abfa-agent-message-body";body.textContent=t;el.appendChild(body);messages.appendChild(el);messages.scrollTop=messages.scrollHeight;return el;};
  const setReply=ctx=>{replyContext=ctx;replyPreview.hidden=!ctx;if(ctx){replyText.textContent=ctx.question;input.focus();}};
  const clearChat=()=>{messages.innerHTML="";add("assistant","از آمار شاخص‌ها و سرانه‌ها در امور و شهرها بپرسید؛ پیش‌بینی‌ها و علت‌های احتمالی را هم بررسی کنید.");setReply(null);status.textContent="";};
+ /* پایش خودکار پس از دریافت نسخه جدید: فقط روی داده محلی پردازش‌شده، بدون ارسال ردیف‌ها به Groq. */
+ let autoAlertVersion="";
+ const runAutoAlert=async version=>{
+  if(!version||version===autoAlertVersion)return;
+  autoAlertVersion=version;
+  const work=async()=>{
+   try{
+    const rec=await loadRecord("main"),rows=scopeRows(rec.processedData.rows||[],{armed:ARMED_DEFAULT,settlement:"all"});
+    const fin=analyzeFinance(rows,{days:Number(rec.processedData.period?.days)||1,tag:rec.version||""});
+    if(fin.errors?.length)return;
+    const view=buildFinView(fin,{});
+    const anomaly=analyzeAnomalies(rows);
+    const anomalyCount=(anomaly.records||[]).filter(r=>r.affairsAnalysis?.alertTypes?.length||r.status==="invalid"||r.status==="partial").length;
+    const c=view.counts||{},sev=c.sev||{};
+    const lines=[
+     "پایش خودکار داده جدید انجام شد:",
+     "هشدار مالی: "+fmtFa(c.any||0)+" مورد؛ مهم: "+fmtFa(sev[3]||0)+"؛ هشدار: "+fmtFa(sev[2]||0)+"؛ قابل‌توجه: "+fmtFa(sev[1]||0)+".",
+     "موارد نیازمند بررسی مصرف/کیفیت داده: "+fmtFa(anomalyCount)+"."
+    ];
+    (view.top||[]).slice(0,3).forEach((x,i)=>lines.push((i+1)+") "+x.area+" / "+x.city+" / "+x.usage+" — "+(x.text||"نیازمند بررسی")));
+    lines.push("این موارد هشدار آماری و اولویت بررسی‌اند؛ علت قطعی یا تخلف را اثبات نمی‌کنند.");
+    const msg=lines.join("\n");
+    add("assistant",msg);
+    open.classList.add("has-alert");
+    open.title="پایش داده جدید انجام شد؛ برای دیدن خلاصه هشدارها باز کنید.";
+    status.textContent="پایش خودکار داده جدید آماده است.";
+   }catch(e){console.warn("Agent auto alert:",e);}
+  };
+  if(window.requestIdleCallback)window.requestIdleCallback(work,{timeout:5000});
+  else setTimeout(work,1200);
+ };
+ window.addEventListener("abfa:data-updated",e=>runAutoAlert(e.detail?.version));
+ if(window.__ABFA_AGENT_DATA_VERSION)runAutoAlert(window.__ABFA_AGENT_DATA_VERSION);
+
  $("#abfaAgentMenuBtn",root).addEventListener("click",()=>{menu.hidden=!menu.hidden;});
  $("#abfaAgentNew",root).addEventListener("click",()=>{clearChat();menu.hidden=true;});
  $("#abfaAgentClear",root).addEventListener("click",()=>{clearChat();menu.hidden=true;});
  $("#abfaAgentReplyCancel",root).addEventListener("click",()=>setReply(null));
- open.addEventListener("click",()=>{panel.hidden=false;open.hidden=true;input.focus();});
+ open.addEventListener("click",()=>{panel.hidden=false;open.hidden=true;open.classList.remove("has-alert");open.title="دستیار هوشمند";input.focus();});
  close.addEventListener("click",()=>{panel.hidden=true;open.hidden=false;stopListening($("#abfaAgentMic",root));});
  document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!panel.hidden){panel.hidden=true;open.hidden=false;stopListening($("#abfaAgentMic",root));}});
  initVoice(input,$("#abfaAgentMic",root),status);
