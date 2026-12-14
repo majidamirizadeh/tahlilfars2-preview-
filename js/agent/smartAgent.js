@@ -67,8 +67,17 @@ function detectBaseScope(rows,q){
  // عنوان امور در فایل معمولاً با پیشوند «امور» ذخیره شده؛ نام کوتاه آن هم برای سؤال‌های محاوره‌ای تطبیق داده می‌شود.
  const areaNames=values("area").filter(v=>q.includes(normalize(v))||q.includes(normalize(v).replace(/^امور\s*/,""))).sort((a,b)=>normalize(b).length-normalize(a).length);
  const asksArea=q.includes("امور");
- // نام کاربری را مستقیماً از مقادیر واقعی ستون usage پیدا می‌کنیم؛ نوشتن واژه «کاربری» الزامی نیست.
- const usageNames=matchValues(values("usage"));
+ // تشخیص کاربری از نام کامل یا عبارت رایج آن؛ نوشتن واژه «کاربری» الزامی نیست.
+ const usageValues=values("usage");
+ const usageAliases=[
+  {terms:["نیروی مسلح","نیروهای مسلح","مسلح"],test:v=>/نیرو(?:ی|های)\s*مسلح/.test(normalize(v))},
+  {terms:["فضای سبز"],test:v=>normalize(v).includes("فضای سبز")},
+  {terms:["عمومی دولتی"],test:v=>normalize(v).includes("عمومی دولتی")}
+ ];
+ const usageNames=usageValues.filter(v=>{
+  const nv=normalize(v);
+  return (nv.length>=3&&q.includes(nv))||usageAliases.some(a=>a.test(v)&&a.terms.some(t=>q.includes(normalize(t))));
+ }).sort((a,b)=>normalize(b).length-normalize(a).length);
  const asksUsage=q.includes("کاربری")||usageNames.length>0;
  const asksRural=contains(q,["روستا","روستاها","روستایی","روستاییان"]);
  const asksUrban=contains(q,["شهرها","شهرهای","شهری"])&&!q.includes("بخش");
