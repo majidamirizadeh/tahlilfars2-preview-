@@ -292,8 +292,8 @@ function detectTrendScope(model,q){
  // نام کاربری‌ها از فهرست واقعی فایل ۱۵۰ گرفته می‌شود؛ «نیروی مسلح» همهٔ ردیف‌های علامت‌خورده را پوشش می‌دهد.
  const armedMention=contains(q,["نیروی مسلح","نیروهای مسلح","مسلح"]);
  const usageMatches=model.bts.filter(x=>q.includes(normalize(x.t))||
-   (/فضای\\s*سبز/.test(normalize(x.t))&&q.includes("فضای سبز"))||
-   (/نیرو(?:ی|های)\\s*مسلح/.test(normalize(x.t))&&armedMention));
+   (/فضای\s*سبز/.test(normalize(x.t))&&q.includes("فضای سبز"))||
+   (/نیرو(?:ی|های)\s*مسلح/.test(normalize(x.t))&&armedMention));
  const usageExclude=usageMatches.filter(x=>q.includes("بدون "+normalize(x.t))||
    (normalize(x.t).includes("فضای سبز")&&q.includes("بدون فضای سبز")));
  const usageInclude=usageMatches.filter(x=>!usageExclude.includes(x));
