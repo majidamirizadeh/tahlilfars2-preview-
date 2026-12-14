@@ -583,7 +583,7 @@ export function initSmartAgent(){
    let intent={},localMetric=detectCycleMetric(qNorm)||detectBaseMetric(qNorm)||detectTrendMetric(qNorm);
    try{const parsed=await parseAgentQuestion(contextualQuestion);intent=parsed.intent||{};}
    catch(parseError){
-    const clearlyLocal=!!localMetric||contains(qNorm,["تحلیل جامع استان","وضعیت استان","گزارش مدیریتی استان","تحلیل استان","هشدارهای مدیریتی","هشدار مالی","تعرفه","افزایش نرخ","افزایش تعرفه"]);
+    const clearlyLocal=!!localMetric||contains(qNorm,["تحلیل جامع استان","وضعیت استان","گزارش مدیریتی استان","تحلیل استان","تحلیل ترکیبی","تحلیل چندشاخصی","تحلیل چند شاخصی","چندشاخصی","چند شاخص","وضعیت کلی","ارزیابی کلی","هشدارهای مدیریتی","هشدار مالی","تعرفه","افزایش نرخ","افزایش تعرفه"]);
     if(!clearlyLocal)throw parseError;
     intent={dataset:(contains(qNorm,["روند","ماهانه","پیش‌بینی","پیش بینی","تا پایان سال","پایان سال","مقایسه"])||contains(qNorm,["تعرفه","افزایش نرخ","افزایش تعرفه"]))?"trend":"main",
       metric:localMetric||"unknown",task:contains(qNorm,["پیش‌بینی","پیش بینی","تا پایان سال","پایان سال"])?"forecast":"aggregate"};
