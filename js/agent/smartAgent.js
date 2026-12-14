@@ -63,7 +63,8 @@ function detectBaseScope(rows,q){
  const values=k=>[...new Set((rows||[]).map(r=>String(r[k]||"").trim()).filter(Boolean))];
  const matchValues=list=>list.filter(v=>v&&q.includes(normalize(v))).sort((a,b)=>normalize(b).length-normalize(a).length);
  const cityNames=matchValues(values("city"));
- const areaNames=matchValues(values("area"));
+ // عنوان امور در فایل معمولاً با پیشوند «امور» ذخیره شده؛ نام کوتاه آن هم برای سؤال‌های محاوره‌ای تطبیق داده می‌شود.
+ const areaNames=values("area").filter(v=>q.includes(normalize(v))||q.includes(normalize(v).replace(/^امور\s*/,""))).sort((a,b)=>normalize(b).length-normalize(a).length);
  const asksArea=q.includes("امور");
  const asksUsage=q.includes("کاربری");
  const asksRural=contains(q,["روستا","روستاها","روستایی","روستاییان"]);
@@ -74,9 +75,9 @@ function detectBaseScope(rows,q){
  // اگر نام شهر در بیش از یک امور تکرار شده باشد، بدون تأیید کاربر انتخاب نمی‌کنیم.
  let cityName=cityNames[0]||"";
  /* اگر نام امور و شهر یکسان باشد، بدون تصریح «شهر» منظور را کل امور می‌گیریم؛ شهر با عبارت «شهر مرودشت» قابل درخواست است. */
- const sameAreaCity=cityName&&areaNames.some(v=>normalize(v)===normalize(cityName));
+ const sameAreaCity=cityName&&areaNames.some(v=>normalize(v).replace(/^امور\s*/,"")===normalize(cityName));
  if(cityName&&sameAreaCity&&!asksCityWord){
-   const areaName=areaNames.find(v=>normalize(v)===normalize(cityName));
+   const areaName=areaNames.find(v=>normalize(v).replace(/^امور\s*/,"")===normalize(cityName));
    filtered=filtered.filter(r=>normalize(r.area)===normalize(areaName));
    label=areaName;level="area";
  }else if(cityName){
