@@ -17,8 +17,8 @@ const BASE_METRICS=[
  {id:"idxCollection",words:["درصد وصول","درصد جذب","نرخ وصول","درصد جذب وصول"]},
  {id:"debtRisk",words:["ریسک بدهی","شاخص ریسک"]},{id:"debtGrowth",words:["رشد بدهی","درصد رشد بدهی"]},
  {id:"idxPrice",words:["قیمت هر متر","قیمت آب","قیمت فروش"]},
- {id:"perCollection",words:["سرانه وصول"]},{id:"perIncome",words:["سرانه درآمد"]},
- {id:"perConsumption",words:["سرانه مصرف"]},{id:"perDebt",words:["سرانه بدهی"]},
+ {id:"perCollection",words:["سرانه وصول","وصول سرانه","وصول هر مشترک","وصول به ازای هر مشترک","متوسط وصول هر مشترک"]},{id:"perIncome",words:["سرانه درآمد","درآمد سرانه","درآمد هر مشترک","درآمد به ازای هر مشترک","متوسط درآمد هر مشترک"]},
+ {id:"perConsumption",words:["سرانه مصرف","مصرف سرانه","مصرف هر مشترک","مصرف به ازای هر مشترک","متوسط مصرف هر مشترک","مصرف ماهانه هر مشترک"]},{id:"perDebt",words:["سرانه بدهی","بدهی سرانه","بدهی هر مشترک","بدهی به ازای هر مشترک"]},
  {id:"debtStart",words:["بدهی اول دوره","بدهی ابتدای دوره"]},{id:"debtEnd",words:["بدهی","مانده مطالبات","مانده بدهی"]},
  {id:"collection",words:["وصول","دریافتی","وصولی"]},{id:"consumption",words:["مصرف","آب مصرفی"]},
  {id:"income",words:["درآمد","فروش","آب بها"]},{id:"customers",words:["مشترک","اشتراک"]}
@@ -73,7 +73,13 @@ function detectBaseScope(rows,q){
  let filtered=rows||[],label="استان فارس",level="province";
  // اگر نام شهر در بیش از یک امور تکرار شده باشد، بدون تأیید کاربر انتخاب نمی‌کنیم.
  let cityName=cityNames[0]||"";
- if(cityName){
+ /* اگر نام امور و شهر یکسان باشد، بدون تصریح «شهر» منظور را کل امور می‌گیریم؛ شهر با عبارت «شهر مرودشت» قابل درخواست است. */
+ const sameAreaCity=cityName&&areaNames.some(v=>normalize(v)===normalize(cityName));
+ if(cityName&&sameAreaCity&&!asksCityWord){
+   const areaName=areaNames.find(v=>normalize(v)===normalize(cityName));
+   filtered=filtered.filter(r=>normalize(r.area)===normalize(areaName));
+   label=areaName;level="area";
+ }else if(cityName){
    const parents=[...new Set(filtered.filter(r=>normalize(r.city)===normalize(cityName)).map(r=>String(r.area||"").trim()))];
    if(parents.length>1&&!asksArea)return {rows:[],label:cityName,level:"city",clarification:"نام «"+cityName+"» در بیش از یک امور دیده می‌شود. نام امور مربوط را هم مشخص کنید تا محدوده اشتباه انتخاب نشود."};
    filtered=filtered.filter(r=>normalize(r.city)===normalize(cityName));
@@ -332,7 +338,8 @@ export function initSmartAgent(){
    const monthNames=["","فروردین","اردیبهشت","خرداد","تیر","مرداد","شهریور","مهر","آبان","آذر","دی","بهمن","اسفند"];
    const canonical=[metricWords[localMetric]||metricWords[intent.metric]||"",question,intent.office?("امور "+String(intent.office).replace(/^امور\\s*/,"")):"",intent.city?("شهر "+intent.city):"",intent.usage?("کاربری "+intent.usage):"",intent.settlement==="rural"?"روستاها":intent.settlement==="urban"?"شهرها":"",intent.year?String(intent.year):"",intent.month?monthNames[Number(intent.month)]:"",intent.comparison_year?("مقایسه با سال "+intent.comparison_year):"",intent.task==="monthly"?"ماهانه":intent.task==="forecast"?"پیش‌بینی":""].filter(Boolean).join(" ");
    const wantsForecast=contains(normalize(question),["پیش‌بینی","پیش بینی","تا پایان سال","پایان سال"])||intent.task==="forecast";
-   const wantsAnomaly=(contains(qNorm,["مشکلات مصرف","مشکل مصرف","تحلیل مصرف","ناهنجاری مصرف","صفرمصرف","سرانه بالا","سرانه مصرف","تمرکز مصرف"])||(descriptiveQuestion&&(localMetric==="consumption"||localMetric==="perConsumption")))&&!wantsForecast;
+   /* پرسش عددی «سرانه مصرف» باید به محاسبهٔ سرانه برسد؛ تحلیل ناهنجاری فقط با درخواست صریح تحلیل/هشدار اجرا می‌شود. */
+   const wantsAnomaly=(contains(qNorm,["مشکلات مصرف","مشکل مصرف","تحلیل مصرف","ناهنجاری مصرف","صفرمصرف","سرانه بالا","تمرکز مصرف"])||(descriptiveQuestion&&localMetric==="consumption"))&&!wantsForecast;
    const useTrend=!wantsAnomaly&&!cycleMetric&&(intent.dataset==="trend"||wantsForecast);
    if(intent.task==="compare"&&(!intent.comparison_year||!intent.year))throw new Error("سال جاری یا سال مقایسه از سؤال استخراج نشد؛ هر دو سال را مشخص کنید.");
    const rec=await loadRecord(useTrend?"trend":"main");
