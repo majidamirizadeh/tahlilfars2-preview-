@@ -67,7 +67,9 @@ function detectBaseScope(rows,q){
  // عنوان امور در فایل معمولاً با پیشوند «امور» ذخیره شده؛ نام کوتاه آن هم برای سؤال‌های محاوره‌ای تطبیق داده می‌شود.
  const areaNames=values("area").filter(v=>q.includes(normalize(v))||q.includes(normalize(v).replace(/^امور\s*/,""))).sort((a,b)=>normalize(b).length-normalize(a).length);
  const asksArea=q.includes("امور");
- const asksUsage=q.includes("کاربری");
+ // نام کاربری را مستقیماً از مقادیر واقعی ستون usage پیدا می‌کنیم؛ نوشتن واژه «کاربری» الزامی نیست.
+ const usageNames=matchValues(values("usage"));
+ const asksUsage=q.includes("کاربری")||usageNames.length>0;
  const asksRural=contains(q,["روستا","روستاها","روستایی","روستاییان"]);
  const asksUrban=contains(q,["شهرها","شهرهای","شهری"])&&!q.includes("بخش");
  const asksCityWord=q.includes("شهر")||q.includes("بخش");
@@ -119,7 +121,7 @@ function detectBaseScope(rows,q){
    level="settlement";
  }
  if(asksUsage){
-   const usages=matchValues(values("usage"));
+   const usages=usageNames;
    if(!usages.length)return {rows:[],label,level,clarification:"کاربری موردنظر در داده شناسایی نشد. نام دقیق کاربری را بنویسید."};
    const usage=usages[0];
    filtered=filtered.filter(r=>normalize(r.usage)===normalize(usage));
