@@ -413,7 +413,7 @@ export function initSmartAgent(){
  $("#abfaAgentForm",root).addEventListener("submit",async e=>{
   e.preventDefault();const question=input.value.trim();if(!question)return;input.value="";
   const context=replyContext;setReply(null);
-  const contextualQuestion=context?(("سؤال قبلی: "+context.question+"؛ درخواست تکمیلی: "+question).slice(0,500)):question;
+  const contextualQuestion=context?(("پرسش قبلی: "+String(context.question||"").slice(0,250)+"؛ پاسخ قبلی: "+String(context.answer||"").replace(/\s+/g," ").slice(0,350)+"؛ پرسش تکمیلی: "+question).slice(0,1200)):question;
   add("user",question);
   const pending=add("assistant","در حال بررسی…"),send=$("#abfaAgentSend",root);send.disabled=true;
   try{
@@ -451,6 +451,7 @@ export function initSmartAgent(){
    const speakBtn=document.createElement("button");speakBtn.type="button";speakBtn.textContent="🔊";speakBtn.title="شنیدن پاسخ";speakBtn.addEventListener("click",()=>speak(answer));actions.appendChild(speakBtn);
    /* گزارش‌های تحلیلی را می‌توان از پنجره چاپ مرورگر به PDF ذخیره کرد؛ فایل داده‌ای به سرور ارسال نمی‌شود. */
    if(answer.length>260){const printBtn=document.createElement("button");printBtn.type="button";printBtn.textContent="چاپ / PDF";printBtn.addEventListener("click",()=>{const w=window.open("","_blank");if(!w){status.textContent="مرورگر پنجره چاپ را مسدود کرد؛ اجازه بازشدن پنجره را فعال کنید.";return;}const safe=String(answer).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/\*\*(.*?)\*\*/g,"<strong>$1</strong>").replace(/\n/g,"<br>");w.document.write("<!doctype html><html lang='fa' dir='rtl'><meta charset='utf-8'><title>گزارش آبفا</title><style>body{font-family:Tahoma,sans-serif;line-height:2.1;padding:28px;color:#17211e}h2{font-size:18px;border-bottom:1px solid #bbb;padding-bottom:12px}.body{font-size:13px}</style><h2>گزارش تحلیلی آبفا</h2><div class='body'>"+safe+"</div><script>window.onload=()=>window.print()<\/script></html>");w.document.close();});actions.appendChild(printBtn);}
+   if(answer.length>260){const csvBtn=document.createElement("button");csvBtn.type="button";csvBtn.textContent="خروجی Excel";csvBtn.addEventListener("click",()=>{const lines=String(answer).split(/\r?\n/);const csv="\uFEFF"+"\"ردیف\",\"متن گزارش\"\r\n"+lines.map((line,i)=>"\""+(i+1)+"\",\""+line.replace(/"/g,'""')+"\"").join("\r\n");const blob=new Blob([csv],{type:"text/csv;charset=utf-8"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="گزارش-تحلیلی-آبفا.csv";a.click();URL.revokeObjectURL(url);});actions.appendChild(csvBtn);}
    pending.appendChild(actions);
    status.textContent="";
   }catch(err){pending.querySelector(".abfa-agent-message-body").textContent=err.message||"پاسخ آماده نشد.";status.textContent="";}
