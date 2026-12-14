@@ -100,3 +100,11 @@
   background:#e8f4ef!important;
   outline:none;
 }
+
+/* نشانگر پایش خودکار پس از دریافت داده جدید */
+.abfa-agent-fab.has-alert{position:fixed}
+.abfa-agent-fab.has-alert::after{
+  content:"!";
+  position:absolute;top:-4px;right:-4px;width:19px;height:19px;display:grid;place-items:center;
+  border:2px solid #fff;border-radius:50%;background:#c62828;color:#fff;font-size:12px;font-weight:800;line-height:1
+}
