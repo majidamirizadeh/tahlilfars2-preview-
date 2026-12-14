@@ -316,8 +316,8 @@ function detectTrendScope(model,q){
 }
 function detectTime(model,q){
  // سال‌های سه‌رقمی مانند ۴۰۲ تا ۴۰۵ به سال شمسی کامل تبدیل می‌شوند.
- const yearToken=s=>{const n=Number(s);return n>=100&&n<=499?String(1400+n):String(n);};
- const years=[...q.matchAll(/(?:^|\\D)(14\\d{2}|[۳-۴]\\d{2}|[34]\\d{2})(?=\\D|$)/g)].map(m=>yearToken(m[1]));
+ const yearToken=s=>{const n=Number(s);return n>=400&&n<=499?String(1000+n):String(n);};
+ const years=[...new Set([...q.matchAll(/(?:^|\\D)(14\\d{2}|[۳-۴]\\d{2}|[34]\\d{2})(?=\\D|$)/g)].map(m=>yearToken(m[1])))];
  let year=years[0]||"",endYear=years.length>1?years[1]:"",month=0;
  const code=q.match(/(?:^|\\D)(14\\d{2})(0[1-9]|1[0-2])(?:\\D|$)/);if(code){year=code[1];endYear="";month=Number(code[2]);}
  for(let i=0;i<MONTHS.length;i++)if(q.includes(normalize(MONTHS[i])))month=i+1;
