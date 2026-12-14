@@ -120,8 +120,8 @@ function detectBaseScope(rows,q){
    label=asksRural?"روستاها":"شهرها";level="settlement";
  }else if(asksCityWord){
    return {rows:[],label:"شهر مشخص نشده",level:"city",clarification:"نام شهر یا بخش را مشخص کنید؛ برای مثال «مصرف شهر کازرون»."};
- }else if(!provinceAsked){
-   return {rows:[],label:"محدوده مشخص نشده",level:"unknown",clarification:"محدوده سؤال مشخص نیست. نام یک امور، شهر یا «کل استان فارس» را بنویسید."};
+ }else if(!provinceAsked&&!asksUsage){
+   return {rows:[],label:"محدوده مشخص نشده",level:"unknown",clarification:"محدوده سؤال مشخص نیست. نام یک امور، شهر، کاربری یا «کل استان فارس» را بنویسید."};
  }
  if(asksRural||asksUrban){
    const type=asksRural?"روستا":"شهر";
